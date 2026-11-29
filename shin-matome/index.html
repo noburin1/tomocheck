@@ -1,0 +1,2075 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>芯まとめ 試作品</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@600;800&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #04070f;
+        --bg-2: #070d1d;
+        --surface: #0a1224;
+        --surface-2: #0e1830;
+        --surface-3: #111f3d;
+        --ink: #eaf6ff;
+        --ink-2: #a9c2d8;
+        --ink-3: #7e97b3;
+        --line: #1e3a56;
+        --line-bright: #2b5a80;
+        --cyan: #00e5ff;
+        --cyan-dim: #0e7d94;
+        --cyan-soft: rgba(0, 229, 255, .12);
+        --magenta: #ff2ea6;
+        --magenta-soft: rgba(255, 46, 166, .13);
+        --accent: #00e5ff;
+        --accent-soft: rgba(0, 229, 255, .12);
+        --ok: #2dffb3;
+        --warn-bg: #1a1408;
+        --warn-line: #8a6d1f;
+        --warn-ink: #ffd968;
+        --danger: #ff4d6d;
+        --glow-cyan: 0 0 0 1px rgba(0,229,255,.35), 0 0 14px rgba(0,229,255,.22), 0 0 34px rgba(0,229,255,.08);
+        --glow-core: 0 0 0 1px rgba(0,229,255,.65), 0 0 18px rgba(0,229,255,.35), 0 0 44px rgba(255,46,166,.22), inset 0 0 24px rgba(0,229,255,.06);
+        --shadow: 0 2px 10px rgba(0,0,0,.55);
+        --mono: "Share Tech Mono", "SF Mono", Consolas, monospace;
+        --future: "Orbitron", "Noto Sans JP", sans-serif;
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background:
+          linear-gradient(rgba(0,229,255,.045) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(0,229,255,.045) 1px, transparent 1px),
+          radial-gradient(ellipse 90% 480px at 50% -80px, rgba(0,229,255,.13), transparent 65%),
+          radial-gradient(ellipse 70% 380px at 100% 30%, rgba(255,46,166,.07), transparent 65%),
+          linear-gradient(180deg, var(--bg-2), var(--bg) 340px);
+        background-size: 28px 28px, 28px 28px, auto, auto, auto;
+        background-attachment: fixed, fixed, scroll, scroll, scroll;
+        color: var(--ink);
+        font-family: "Noto Sans JP", -apple-system, "Hiragino Kaku Gothic ProN", sans-serif;
+        font-size: 16px;
+        line-height: 1.7;
+        min-height: 100vh;
+      }
+      /* スキャンライン風の質感（ごく薄く、本文の邪魔をしない） */
+      body::after {
+        content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 60;
+        background: repeating-linear-gradient(0deg, rgba(255,255,255,.016) 0 1px, transparent 1px 4px);
+      }
+      .app { max-width: 640px; margin: 0 auto; padding: 20px 18px 56px; position: relative; }
+      .view { display: none; }
+      .view.active { display: block; }
+      .serif { font-family: "Noto Sans JP", sans-serif; font-weight: 700; }
+
+      /* ---------- home ---------- */
+      .hero { padding: 22px 0 6px; position: relative; }
+      .hero::before {
+        content: "SHIN-MATOME // ON-DEVICE AI"; display: block;
+        font-family: var(--mono); font-size: 11px; letter-spacing: .22em;
+        color: var(--cyan); opacity: .85; margin-bottom: 10px;
+      }
+      .hero h1 {
+        font-size: 44px; margin: 0; letter-spacing: .08em; font-weight: 900; line-height: 1.25;
+        color: #fff; text-shadow: 0 0 6px rgba(0,229,255,.75), 0 0 22px rgba(0,229,255,.45), 0 0 52px rgba(0,229,255,.22);
+      }
+      .hero .tagline { font-size: 19px; margin: 4px 0 0; font-weight: 700; color: var(--cyan); letter-spacing: .04em; }
+      .hero .sub { color: var(--ink-2); font-size: 14.5px; margin: 10px 0 0; }
+      .notice {
+        margin-top: 18px; background: rgba(10, 20, 38, .92); border: 1px solid var(--warn-line);
+        border-radius: 4px; padding: 14px 16px; font-size: 14px; color: #f3e3ae;
+        box-shadow: 0 0 12px rgba(255,217,104,.10), var(--shadow);
+      }
+      .notice strong { display: block; font-size: 14.5px; margin-bottom: 4px; color: var(--warn-ink); letter-spacing: .03em; }
+      .notice ul { margin: 6px 0 0; padding-left: 20px; font-family: var(--mono); font-size: 13.5px; }
+      .notice li { margin: 2px 0; }
+      .privacy-line { margin-top: 12px; font-size: 13.5px; color: var(--ink-2); display: flex; gap: 8px; align-items: flex-start; }
+      .privacy-line svg { flex: none; margin-top: 3px; color: var(--cyan); }
+
+      /* ---------- 注意書き（ボタン式アコーディオン） ---------- */
+      .notice-wrap { margin: 14px 0 4px; }
+      .view .notice-wrap { margin: 0 0 16px; }
+      #view-home .notice-wrap { margin: 16px 0 0; }
+      #view-process .notice-wrap { margin: 18px 0 0; }
+      .notice-toggle {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        width: 100%; min-height: 44px; padding: 9px 14px; cursor: pointer;
+        background: rgba(10, 18, 36, .55); color: #d9c37a;
+        border: 1px solid rgba(138, 109, 31, .55); border-radius: 4px;
+        font-family: inherit; font-size: 14px; font-weight: 700; letter-spacing: .05em;
+        text-align: left;
+      }
+      .notice-toggle:active { background: rgba(26, 20, 8, .65); border-color: var(--warn-line); }
+      .notice-toggle .notice-toggle-label { display: inline-flex; align-items: center; gap: 7px; }
+      .notice-toggle .notice-toggle-icon { font-size: 14px; line-height: 1; color: var(--warn-ink); }
+      .notice-toggle .notice-toggle-chev { flex: none; color: #b8a35f; transition: transform .18s ease; display: grid; place-items: center; }
+      .notice-toggle[aria-expanded="true"] .notice-toggle-chev { transform: rotate(180deg); }
+      .notice-toggle[aria-expanded="true"] { border-color: var(--warn-line); color: var(--warn-ink); }
+      .notice-panel { margin-top: 8px; }
+      .notice-panel[hidden] { display: none; }
+      .notice-panel .notice { margin-top: 0; }
+      .notice-panel .privacy-line { margin-top: 10px; }
+      .notice-panel .warn-box { margin-bottom: 0; }
+      .notice-panel .process-privacy { margin-top: 0; }
+      .notice-close {
+        display: block; margin: 10px 0 0 auto; min-height: 40px; padding: 6px 14px;
+        background: none; border: 1px solid rgba(138, 109, 31, .55); border-radius: 4px;
+        color: #d9c37a; font-family: inherit; font-size: 13.5px; font-weight: 700;
+        letter-spacing: .04em; cursor: pointer;
+      }
+      .notice-close:active { border-color: var(--warn-line); color: var(--warn-ink); }
+      @media (prefers-reduced-motion: reduce) { .notice-toggle .notice-toggle-chev { transition: none; } }
+
+      .entries { margin-top: 22px; display: grid; gap: 12px; }
+      .entry {
+        display: flex; align-items: center; gap: 14px; width: 100%; text-align: left;
+        background: linear-gradient(135deg, var(--surface-2), var(--surface));
+        border: 1px solid var(--line-bright); border-radius: 4px;
+        padding: 16px; cursor: pointer; color: var(--ink);
+        font-family: inherit; min-height: 76px;
+        box-shadow: var(--shadow), inset 0 0 18px rgba(0,229,255,.04);
+        transition: box-shadow .18s ease, border-color .18s ease;
+      }
+      .entry:active { background: var(--surface-3); box-shadow: var(--glow-cyan); }
+      .entry .ic {
+        width: 46px; height: 46px; border-radius: 4px; flex: none;
+        background: var(--cyan-soft); color: var(--cyan);
+        border: 1px solid rgba(0,229,255,.45);
+        display: grid; place-items: center;
+        box-shadow: 0 0 10px rgba(0,229,255,.18), inset 0 0 10px rgba(0,229,255,.10);
+        clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+      }
+      .entry:nth-child(2) .ic { background: var(--magenta-soft); color: var(--magenta); border-color: rgba(255,46,166,.5); box-shadow: 0 0 10px rgba(255,46,166,.18), inset 0 0 10px rgba(255,46,166,.10); }
+      .entry:nth-child(4) .ic { background: var(--magenta-soft); color: var(--magenta); border-color: rgba(255,46,166,.5); box-shadow: 0 0 10px rgba(255,46,166,.18), inset 0 0 10px rgba(255,46,166,.10); }
+      .entry .tx { flex: 1; min-width: 0; }
+      .entry .tx b { display: block; font-size: 17px; font-weight: 700; letter-spacing: .03em; }
+      .entry .tx span { display: block; font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+      .entry .chev { color: var(--cyan); flex: none; filter: drop-shadow(0 0 4px rgba(0,229,255,.6)); }
+
+      .sample-btn {
+        margin-top: 14px; width: 100%; min-height: 52px; border-radius: 4px; cursor: pointer;
+        border: 1.5px dashed var(--magenta); background: var(--magenta-soft); color: #ff7ac2;
+        font-family: inherit; font-size: 15.5px; font-weight: 700; padding: 10px; letter-spacing: .03em;
+        box-shadow: 0 0 12px rgba(255,46,166,.12);
+      }
+      .sample-btn:active { background: rgba(255,46,166,.24); }
+      .sample-note { font-size: 12.5px; color: var(--ink-3); text-align: center; margin: 8px 0 0; }
+
+      /* ---------- 安心の仕組み ---------- */
+      .assurance-btn {
+        margin-top: 18px; display: flex; align-items: center; gap: 13px; width: 100%; text-align: left;
+        background: linear-gradient(135deg, rgba(45,255,179,.10), rgba(0,229,255,.07));
+        border: 1px solid var(--ok); border-radius: 4px;
+        padding: 14px 16px; cursor: pointer; color: var(--ink);
+        font-family: inherit; min-height: 68px;
+        box-shadow: 0 0 14px rgba(45,255,179,.16), var(--shadow);
+      }
+      .assurance-btn:active { box-shadow: 0 0 20px rgba(45,255,179,.32), var(--shadow); }
+      .assurance-btn .ic {
+        width: 44px; height: 44px; border-radius: 4px; flex: none;
+        background: rgba(45,255,179,.12); color: var(--ok);
+        border: 1px solid rgba(45,255,179,.55);
+        display: grid; place-items: center;
+        box-shadow: 0 0 10px rgba(45,255,179,.18), inset 0 0 10px rgba(45,255,179,.10);
+        clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+      }
+      .assurance-btn .tx { flex: 1; min-width: 0; }
+      .assurance-btn .tx b { display: block; font-size: 17px; font-weight: 700; letter-spacing: .03em; color: #eafff5; }
+      .assurance-btn .tx span { display: block; font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+      .assurance-btn .chev { color: var(--ok); flex: none; filter: drop-shadow(0 0 4px rgba(45,255,179,.6)); }
+      .assurance-sec { margin-top: 22px; }
+      .assurance-sec:first-of-type { margin-top: 6px; }
+      .assurance-sec h3 { font-size: 16.5px; margin: 0 0 7px; font-weight: 900; letter-spacing: .05em; color: #fff; display: flex; align-items: center; gap: 9px; }
+      .assurance-sec h3::before { content: ""; width: 9px; height: 9px; background: var(--ok); flex: none; box-shadow: 0 0 9px rgba(45,255,179,.8); transform: rotate(45deg); }
+      .assurance-sec p { margin: 0; font-size: 15.5px; line-height: 1.8; color: var(--ink); }
+      .assurance-ai {
+        background: var(--surface); border: 1px solid var(--line-bright); border-radius: 4px;
+        padding: 13px 15px; margin-bottom: 9px; box-shadow: var(--shadow);
+      }
+      .assurance-ai .role { display: block; font-size: 13px; font-weight: 700; color: var(--cyan); letter-spacing: .06em; margin-bottom: 2px; }
+      .assurance-ai .name { font-size: 17px; font-weight: 900; color: #fff; letter-spacing: .02em; }
+      .assurance-ai .from { font-size: 14px; color: var(--ink-2); }
+      .assurance-note { margin-top: 8px; font-size: 14.5px; color: var(--ink-2); }
+
+      .section-title {
+        font-size: 17px; margin: 34px 0 10px; font-weight: 900; letter-spacing: .1em;
+        display: flex; align-items: center; gap: 10px;
+      }
+      .section-title::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--cyan), transparent); opacity: .55; }
+      .history-item {
+        display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left;
+        background: var(--surface); border: 1px solid var(--line); border-radius: 4px;
+        padding: 13px 14px; margin-bottom: 10px; cursor: pointer; color: var(--ink);
+        font-family: inherit; box-shadow: var(--shadow); min-height: 56px;
+      }
+      .history-item:active { background: var(--surface-2); border-color: var(--cyan-dim); }
+      .history-item .meta { flex: none; text-align: center; }
+      .history-item .date { font-size: 12px; color: var(--ink-2); white-space: nowrap; font-family: var(--mono); }
+      .chip {
+        display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 8px;
+        border-radius: 3px; background: var(--cyan-soft); color: var(--cyan);
+        border: 1px solid rgba(0,229,255,.35); margin-top: 3px; letter-spacing: .06em;
+      }
+      .history-item .ttl { flex: 1; min-width: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink);
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .history-empty { color: var(--ink-2); font-size: 14px; padding: 6px 2px; }
+      .history-item:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+      /* ---------- 重要マーク（スター） ---------- */
+      .star-btn {
+        flex: none; border: none; background: none; cursor: pointer;
+        font-size: 23px; line-height: 1; padding: 8px 6px; margin: -4px -4px -4px 0;
+        min-width: 42px; min-height: 44px; color: var(--ink-3);
+        font-family: inherit;
+      }
+      .star-btn.on { color: #ffd968; text-shadow: 0 0 10px rgba(255,217,104,.75), 0 0 22px rgba(255,217,104,.3); }
+      .star-btn:active { transform: scale(1.15); }
+      .star-toggle.on { color: #ffd968; border-color: rgba(255,217,104,.65); box-shadow: 0 0 12px rgba(255,217,104,.18); }
+
+      /* ---------- スタンプ（どこで・何の会議か） ---------- */
+      .sc-home { --sc: #00e5ff; --scbg: rgba(0,229,255,.13); }
+      .sc-work { --sc: #ff2ea6; --scbg: rgba(255,46,166,.13); }
+      .sc-group { --sc: #ffd968; --scbg: rgba(255,217,104,.13); }
+      .sc-phone { --sc: #2dffb3; --scbg: rgba(45,255,179,.13); }
+      .sc-book { --sc: #b78bff; --scbg: rgba(183,139,255,.15); }
+      .sc-out { --sc: #ff9f43; --scbg: rgba(255,159,67,.14); }
+      .sc-other { --sc: #9db2c6; --scbg: rgba(157,178,198,.13); }
+      .hbody { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+      .stamp-chip {
+        display: inline-flex; align-items: center; gap: 4px;
+        font-size: 11px; font-weight: 700; letter-spacing: .04em;
+        padding: 1px 7px; border-radius: 3px;
+        border: 1px solid var(--sc); color: var(--sc); background: var(--scbg);
+      }
+      .stamp-sec { margin-top: 24px; }
+      .stamp-sec-title { font-size: 16px; font-weight: 900; letter-spacing: .08em; color: #fff; margin: 0; display: flex; align-items: center; gap: 9px; }
+      .stamp-sec-title::before { content: ""; width: 9px; height: 9px; background: var(--cyan); transform: rotate(45deg); box-shadow: 0 0 9px rgba(0,229,255,.8); flex: none; }
+      .stamp-sec-note { font-size: 13px; color: var(--ink-2); margin: 5px 0 0; }
+      .stamp-picker { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+      .stamp-pick {
+        display: inline-flex; align-items: center; gap: 6px;
+        min-height: 44px; padding: 8px 12px; border-radius: 4px; cursor: pointer;
+        background: var(--surface); border: 1px solid var(--line); color: var(--ink-2);
+        font-family: inherit; font-size: 14px; font-weight: 700;
+      }
+      .stamp-pick .sic { font-size: 17px; line-height: 1; }
+      .stamp-pick.sel { border-color: var(--sc); color: var(--sc); background: var(--scbg); box-shadow: 0 0 10px var(--scbg), var(--shadow); }
+      .stamp-pick:active { filter: brightness(1.25); }
+      .drawer-subhead { font-family: var(--mono); font-size: 11.5px; letter-spacing: .22em; color: var(--ink-3); margin: 16px 4px 8px; }
+      .drawer-item.mini { min-height: 48px; padding: 9px 12px; font-size: 15px; margin-bottom: 6px; }
+      .drawer-item.mini .dic { font-size: 18px; }
+
+      /* ---------- サイドメニュー（ドロワー） ---------- */
+      .home-topbar { display: flex; align-items: center; gap: 10px; padding-top: 2px; flex-wrap: wrap; }
+      .cal-top-btn {
+        margin-left: auto;
+        border-color: rgba(0,229,255,.55);
+        background: linear-gradient(135deg, rgba(0,229,255,.14), rgba(10,18,36,.72));
+        box-shadow: 0 0 12px rgba(0,229,255,.16), var(--shadow);
+      }
+      .cal-top-btn .cal-ic { font-size: 19px; line-height: 1; }
+      .menu-btn {
+        display: inline-flex; align-items: center; gap: 9px; min-height: 44px;
+        padding: 8px 14px 8px 11px; cursor: pointer; color: var(--cyan);
+        background: rgba(10, 18, 36, .72); border: 1px solid var(--line-bright); border-radius: 4px;
+        font-family: inherit; font-size: 14.5px; font-weight: 700; letter-spacing: .08em;
+        box-shadow: var(--shadow);
+      }
+      .menu-btn:active { border-color: var(--cyan); box-shadow: var(--glow-cyan); }
+      .drawer-backdrop {
+        position: fixed; inset: 0; background: rgba(1, 4, 10, .68); z-index: 75;
+        opacity: 0; transition: opacity .22s ease;
+      }
+      .drawer-backdrop.show { opacity: 1; }
+      .drawer-backdrop[hidden] { display: none; }
+      .drawer {
+        position: fixed; top: 0; left: 0; bottom: 0; z-index: 80;
+        width: min(300px, 84vw); padding: 18px 14px 24px;
+        background: linear-gradient(180deg, var(--surface-2), var(--surface));
+        border-right: 1px solid var(--cyan-dim);
+        box-shadow: 18px 0 44px rgba(0,0,0,.55), 0 0 24px rgba(0,229,255,.10);
+        transform: translateX(-105%); transition: transform .24s ease;
+        overflow-y: auto;
+      }
+      .drawer.open { transform: translateX(0); }
+      @media (prefers-reduced-motion: reduce) { .drawer, .drawer-backdrop { transition: none; } }
+      .drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; padding: 0 4px; }
+      .drawer-title {
+        font-family: var(--mono); font-size: 13px; letter-spacing: .24em; color: var(--cyan);
+      }
+      .drawer-close {
+        width: 42px; height: 42px; display: grid; place-items: center; cursor: pointer;
+        background: none; border: 1px solid var(--line-bright); border-radius: 4px; color: var(--ink-2);
+      }
+      .drawer-close:active { border-color: var(--cyan); color: var(--cyan); }
+      .drawer-item {
+        display: flex; align-items: center; gap: 13px; width: 100%; text-align: left;
+        min-height: 56px; padding: 12px 12px; margin-bottom: 8px; cursor: pointer;
+        background: rgba(6, 12, 26, .6); border: 1px solid var(--line); border-radius: 4px;
+        color: var(--ink); font-family: inherit; font-size: 16px; font-weight: 700; letter-spacing: .03em;
+      }
+      .drawer-item:active { border-color: var(--cyan); box-shadow: var(--glow-cyan); }
+      .drawer-item .dic { width: 26px; flex: none; display: grid; place-items: center; color: var(--cyan); font-size: 19px; line-height: 1; }
+      .drawer-item .dic.star { color: #ffd968; text-shadow: 0 0 9px rgba(255,217,104,.6); }
+      .drawer-item .dsub { display: block; font-size: 12px; font-weight: 500; color: var(--ink-2); letter-spacing: 0; margin-top: 1px; }
+
+      /* ---------- カレンダー ---------- */
+      .cal-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 12px; }
+      .cal-label { font-family: var(--mono); font-size: 20px; font-weight: 700; color: #fff; letter-spacing: .1em; text-shadow: 0 0 12px rgba(0,229,255,.4); }
+      .cal-nav-btn {
+        width: 46px; height: 46px; display: grid; place-items: center; cursor: pointer;
+        background: rgba(10,18,36,.85); border: 1px solid var(--line-bright); border-radius: 4px; color: var(--cyan);
+      }
+      .cal-nav-btn:active { border-color: var(--cyan); box-shadow: var(--glow-cyan); }
+      .cal-week { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 12px; color: var(--ink-3); font-family: var(--mono); margin-bottom: 6px; letter-spacing: .1em; }
+      .cal-week .sun { color: #ff7ac2; }
+      .cal-week .sat { color: var(--cyan); }
+      .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+      .cal-blank { min-height: 54px; }
+      .cal-day {
+        position: relative; min-height: 54px; padding: 6px 0 16px; cursor: pointer;
+        background: var(--surface); border: 1px solid var(--line); border-radius: 4px;
+        color: var(--ink); font-family: var(--mono); font-size: 15.5px; text-align: center;
+      }
+      .cal-day:active { border-color: var(--cyan-dim); }
+      .cal-day.today { border-color: var(--cyan); color: #fff; }
+      .cal-day.selected { background: var(--surface-3); border-color: var(--cyan); box-shadow: var(--glow-cyan); }
+      .cal-day .stamps {
+        position: absolute; left: 50%; transform: translateX(-50%); bottom: 4px;
+        display: inline-flex; align-items: center; gap: 2px;
+        font-size: 11px; line-height: 1; white-space: nowrap;
+      }
+      .cal-day .stamps .more { font-size: 10px; color: var(--cyan); font-family: var(--mono); }
+
+      /* ---------- sub views ---------- */
+      .back-btn {
+        display: inline-flex; align-items: center; gap: 4px; border: none; background: none;
+        color: var(--cyan); font-family: inherit; font-size: 15.5px; font-weight: 700;
+        cursor: pointer; padding: 8px 8px 8px 0; min-height: 44px; letter-spacing: .04em;
+        text-shadow: 0 0 8px rgba(0,229,255,.4);
+      }
+      .view h2 { font-size: 25px; margin: 6px 0 8px; font-weight: 900; letter-spacing: .06em; color: #fff; text-shadow: 0 0 14px rgba(0,229,255,.35); }
+      .view .lead { color: var(--ink-2); font-size: 14.5px; margin: 0 0 16px; }
+      .warn-box {
+        background: rgba(26, 20, 8, .92); border: 1px solid var(--warn-line); color: #f3e3ae;
+        border-radius: 4px; padding: 13px 15px; font-size: 14.5px; font-weight: 500; margin-bottom: 18px;
+        box-shadow: 0 0 12px rgba(255,217,104,.08);
+      }
+      .warn-box b { color: var(--warn-ink); }
+      .primary-btn {
+        width: 100%; min-height: 56px; border: 1px solid var(--cyan); border-radius: 4px; cursor: pointer;
+        background: linear-gradient(180deg, #19d8f2, #00b8d9); color: #02141c;
+        font-family: inherit; font-size: 17px; font-weight: 900; letter-spacing: .06em;
+        padding: 12px; box-shadow: 0 0 16px rgba(0,229,255,.35), 0 0 40px rgba(0,229,255,.12), var(--shadow);
+      }
+      .primary-btn:disabled { opacity: .45; cursor: default; box-shadow: var(--shadow); }
+      .primary-btn:active:not(:disabled) { filter: brightness(1.12); }
+      .ghost-btn {
+        width: 100%; min-height: 50px; border-radius: 4px; cursor: pointer; margin-top: 10px;
+        border: 1px solid var(--line-bright); background: rgba(10,18,36,.85); color: var(--ink);
+        font-family: inherit; font-size: 15.5px; font-weight: 500; padding: 10px; letter-spacing: .03em;
+      }
+      .ghost-btn:active { border-color: var(--cyan); box-shadow: var(--glow-cyan); }
+      .danger-btn { color: #ff7d95; border-color: rgba(255,77,109,.5); }
+
+      .rec-stage { text-align: center; padding: 26px 0 8px; }
+      .rec-dot {
+        width: 88px; height: 88px; margin: 0 auto 14px;
+        background: var(--surface-2); display: grid; place-items: center; color: var(--cyan);
+        border: 1px solid rgba(0,229,255,.5); border-radius: 18px;
+        box-shadow: 0 0 18px rgba(0,229,255,.18);
+      }
+      .rec-dot.live { background: #3d0a24; color: #ff7ac2; animation: pulse 1.6s ease-in-out infinite; }
+      @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,46,166,.4), 0 0 22px rgba(255,46,166,.35);} 55% { box-shadow: 0 0 0 18px rgba(255,46,166,0), 0 0 22px rgba(255,46,166,.35);} }
+      @media (prefers-reduced-motion: reduce) { .rec-dot.live { animation: none; } }
+      .rec-time { font-size: 38px; font-weight: 400; font-family: var(--mono); letter-spacing: .06em; color: #fff; text-shadow: 0 0 14px rgba(0,229,255,.5); }
+      .rec-state { color: var(--ink-2); font-size: 14px; margin-top: 2px; }
+
+      textarea {
+        width: 100%; min-height: 240px; border: 1px solid var(--line-bright); border-radius: 4px;
+        background: #060c1a; color: var(--ink); font-family: inherit; font-size: 16px;
+        line-height: 1.7; padding: 14px; resize: vertical;
+        box-shadow: inset 0 0 20px rgba(0,0,0,.5);
+        caret-color: var(--cyan);
+      }
+      textarea::placeholder { color: var(--ink-3); }
+      textarea:focus { outline: none; border-color: var(--cyan); box-shadow: var(--glow-cyan), inset 0 0 20px rgba(0,0,0,.5); }
+      .char-count { text-align: right; font-size: 12.5px; color: var(--ink-2); margin: 4px 0 12px; font-family: var(--mono); }
+      .row-btns { display: grid; gap: 10px; }
+      .text-btn {
+        border: none; background: none; color: var(--cyan); font-family: inherit; cursor: pointer;
+        font-size: 14.5px; font-weight: 700; min-height: 44px; padding: 8px; letter-spacing: .03em;
+      }
+
+      /* ---------- process ---------- */
+      .steps { list-style: none; margin: 18px 0 0; padding: 0; }
+      .step { display: flex; gap: 13px; align-items: flex-start; padding: 9px 0; }
+      .step .dot {
+        width: 27px; height: 27px; flex: none; margin-top: 1px;
+        border: 1px solid var(--line-bright); color: var(--ink-3);
+        display: grid; place-items: center; font-size: 13px; font-weight: 400; font-family: var(--mono);
+        background: var(--surface); border-radius: 3px;
+      }
+      .step .lbl { font-size: 16px; font-weight: 500; color: var(--ink-3); }
+      .step .sub { font-size: 12.5px; color: var(--ink-2); font-family: var(--mono); }
+      .step.active .dot { border-color: var(--cyan); color: #02141c; background: var(--cyan); box-shadow: 0 0 14px rgba(0,229,255,.65); }
+      .step.active .lbl { color: #fff; font-weight: 700; text-shadow: 0 0 10px rgba(0,229,255,.45); }
+      .step.done .dot { background: var(--ok); border-color: var(--ok); color: #02140c; box-shadow: 0 0 10px rgba(45,255,179,.4); }
+      .step.done .lbl { color: var(--ink); }
+      .step.skipped { opacity: .4; }
+      .step.error .dot { background: var(--magenta); border-color: var(--magenta); color: #fff; box-shadow: 0 0 12px rgba(255,46,166,.55); }
+      .progress-wrap { margin: 20px 0 6px; }
+      .progress { height: 10px; background: #060c1a; border: 1px solid var(--line-bright); border-radius: 2px; overflow: hidden; }
+      .progress > i {
+        display: block; height: 100%; width: 0%;
+        background: linear-gradient(90deg, var(--cyan), var(--magenta));
+        box-shadow: 0 0 12px rgba(0,229,255,.7), 0 0 22px rgba(255,46,166,.35);
+        transition: width .35s ease;
+      }
+      .progress-text { font-size: 13px; color: var(--ink-2); margin-top: 6px; min-height: 20px; font-family: var(--mono); }
+      .process-privacy {
+        margin-top: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 13px 15px;
+        font-size: 14.5px; font-weight: 500; display: flex; gap: 9px; align-items: flex-start; color: var(--ink);
+      }
+      .process-privacy svg { flex: none; margin-top: 3px; color: var(--cyan); }
+      .error-box {
+        display: none; margin-top: 20px; background: rgba(61, 10, 36, .55); border: 1px solid var(--magenta);
+        color: var(--ink); border-radius: 4px; padding: 14px 16px; font-size: 14.5px;
+        box-shadow: 0 0 14px rgba(255,46,166,.2);
+      }
+      .error-box.show { display: block; }
+      .error-box b { color: #ff7ac2; display: block; margin-bottom: 4px; }
+      #process-error-text { white-space: pre-line; }
+
+      /* ---------- result ---------- */
+      .result-meta { color: var(--ink-2); font-size: 13px; margin: 4px 0 10px; font-family: var(--mono); }
+      .date-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 4px; }
+      .date-label { font-size: 15px; font-weight: 700; letter-spacing: .04em; color: #fff; display: inline-flex; align-items: center; gap: 7px; }
+      .date-label .dic { font-size: 17px; line-height: 1; }
+      #result-date {
+        background: var(--surface); border: 1px solid var(--line-bright); border-radius: 4px;
+        color: var(--ink); font-family: var(--mono); font-size: 16px;
+        padding: 8px 10px; min-height: 44px; color-scheme: dark; cursor: pointer;
+      }
+      #result-date:focus { outline: none; border-color: var(--cyan); box-shadow: var(--glow-cyan); }
+      .date-note { font-size: 13px; color: var(--ink-2); margin: 0 0 16px; }
+      .core-card {
+        background: linear-gradient(160deg, #0d1a33, #081020 70%);
+        border: 1px solid var(--cyan); border-radius: 4px;
+        padding: 22px 18px 18px; box-shadow: var(--glow-core);
+        position: relative;
+      }
+      .core-card .k {
+        font-size: 13px; font-weight: 800; color: var(--cyan); letter-spacing: .3em; margin: 0 0 8px;
+        font-family: var(--future); text-shadow: 0 0 10px rgba(0,229,255,.7);
+      }
+      .core-card .k::after { content: " — CORE"; color: var(--magenta); text-shadow: 0 0 10px rgba(255,46,166,.7); }
+      .core-card .core-text { font-size: 21px; line-height: 1.75; margin: 0; font-weight: 700; color: #ffffff; }
+      .core-card .essence { margin: 14px 0 0; padding-top: 12px; border-top: 1px dashed rgba(0,229,255,.4); font-size: 13.5px; color: var(--ink-2); }
+      .core-card .essence b { color: var(--cyan); font-weight: 700; }
+      .result-sec { margin-top: 26px; }
+      .result-sec h3 { font-size: 17px; margin: 0 0 8px; display: flex; align-items: center; gap: 9px; font-weight: 900; letter-spacing: .08em; color: #fff; }
+      .result-sec h3::before { content: ""; width: 9px; height: 9px; background: var(--magenta); flex: none; box-shadow: 0 0 9px rgba(255,46,166,.8); transform: rotate(45deg); }
+      .result-sec ul { margin: 0; padding: 0; list-style: none; }
+      .result-sec li {
+        background: var(--surface); border: 1px solid var(--line); border-radius: 4px;
+        padding: 11px 14px; margin-bottom: 8px; font-size: 15.5px; box-shadow: var(--shadow);
+        color: var(--ink); line-height: 1.65;
+      }
+      .result-sec .none { color: var(--ink-2); font-size: 14.5px; padding: 2px; }
+      .hw-parts { display: block; font-size: 13px; color: var(--cyan); margin-top: 2px; font-family: var(--mono); }
+      .transcript-box {
+        display: none; margin-top: 12px; background: #060c1a; border: 1px solid var(--line);
+        border-radius: 4px; padding: 14px 16px; font-size: 14.5px; white-space: pre-wrap;
+        word-break: break-word; max-height: 480px; overflow-y: auto; color: var(--ink); line-height: 1.75;
+      }
+      .transcript-box.show { display: block; }
+      .result-actions { margin-top: 28px; display: grid; gap: 10px; }
+
+      /* ---------- 写真で取り込む ---------- */
+      .page-info { font-size: 14px; color: var(--ink-2); margin: 10px 0 0; text-align: center; min-height: 24px; font-family: var(--mono); }
+      .page-thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+      .page-thumb { position: relative; width: 64px; height: 64px; border-radius: 3px; overflow: hidden; border: 1px solid var(--cyan-dim); background: var(--surface-2); box-shadow: 0 0 8px rgba(0,229,255,.15); }
+      .page-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .page-thumb span {
+        position: absolute; left: 0; bottom: 0; background: rgba(2, 16, 24, .85); color: var(--cyan);
+        font-size: 10.5px; font-weight: 700; padding: 0 6px; line-height: 1.7; font-family: var(--mono);
+      }
+      .photo-progress { margin: 16px 0 4px; }
+      .share-btn {
+        display: flex; align-items: center; justify-content: center; gap: 9px;
+      }
+
+      #toast {
+        position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px);
+        background: #0a1a2e; color: var(--cyan); font-size: 14px; font-weight: 700;
+        border: 1px solid var(--cyan); box-shadow: var(--glow-cyan);
+        padding: 11px 18px; border-radius: 4px; opacity: 0; pointer-events: none;
+        transition: opacity .25s, transform .25s; max-width: calc(100vw - 40px); text-align: center; z-index: 70;
+      }
+      #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    </style>
+  </head>
+  <body>
+    <main class="app">
+
+      <!-- ================= ホーム ================= -->
+      <section id="view-home" class="view active">
+        <div class="home-topbar">
+          <button class="menu-btn" id="btn-menu" type="button" aria-label="メニューを開く">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            <span>メニュー</span>
+          </button>
+          <button class="menu-btn cal-top-btn" id="btn-go-calendar" type="button" aria-label="カレンダーを開く">
+            <span class="cal-ic" aria-hidden="true">📅</span>
+            <span>カレンダー</span>
+          </button>
+        </div>
+        <header class="hero">
+          <h1 class="serif">芯まとめ</h1>
+          <p class="tagline">録音と本を、芯だけに。</p>
+          <p class="sub">会議や電話の録音、本の写真、長い文章を、「芯」「決まったこと」「宿題」にまとめます。処理はすべてこのスマホの中だけで行います。</p>
+        </header>
+
+        <button class="assurance-btn" id="btn-go-assurance" type="button">
+          <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+          <span class="tx"><b>安心の仕組み</b><span>どのAIが、どこで処理しているかを明記しています</span></span>
+          <span class="chev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></span>
+        </button>
+
+        <div class="notice-wrap">
+          <button class="notice-toggle" type="button" aria-expanded="false" aria-controls="notice-home">
+            <span class="notice-toggle-label"><span class="notice-toggle-icon" aria-hidden="true">⚠</span>注意書き</span>
+            <span class="notice-toggle-chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span>
+          </button>
+          <div class="notice-panel" id="notice-home" hidden>
+            <div class="notice">
+              <strong>初めて使うときだけ、AIモデルをダウンロードします</strong>
+              <ul>
+                <li>文字起こしモデル：約250MB</li>
+                <li>要約モデル：約900MB</li>
+                <li>写真の読み取りデータ：約16MB（「写真で取り込む」を使うときだけ）</li>
+              </ul>
+              <p style="margin:8px 0 0;">合計 約1.2GB あるので、<b>Wi-Fiでの利用をおすすめします</b>。2回目以降はダウンロードしません（ブラウザの中に保存されます）。</p>
+            </div>
+            <p class="privacy-line">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+              <span>録音や文章がサーバーに送られることはありません。まとめはこの端末の中にだけ保存されます。</span>
+            </p>
+            <button class="notice-close" type="button">閉じる</button>
+          </div>
+        </div>
+
+        <div class="entries">
+          <button class="entry" id="btn-go-record" type="button">
+            <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3"/></svg></span>
+            <span class="tx"><b>録音する</b><span>その場で録音して、そのまままとめます</span></span>
+            <span class="chev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></span>
+          </button>
+          <button class="entry" id="btn-import" type="button">
+            <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 21h16"/></svg></span>
+            <span class="tx"><b>録音を取り込む</b><span>録音済みの音声ファイル（ボイスメモなど）を選んで文字起こし</span></span>
+            <span class="chev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></span>
+          </button>
+          <button class="entry" id="btn-go-paste" type="button">
+            <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg></span>
+            <span class="tx"><b>文章を貼る</b><span>本やメモ、文字起こし済みの文章を貼ると、すぐ要約します</span></span>
+            <span class="chev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></span>
+          </button>
+          <button class="entry" id="btn-go-photo" type="button">
+            <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="14" r="3.5"/></svg></span>
+            <span class="tx"><b>写真で取り込む</b><span>本や書類の写真から文字を読み取って、要約します</span></span>
+            <span class="chev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></span>
+          </button>
+        </div>
+        <input type="file" id="file-input" accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.webm" hidden />
+        <input type="file" id="photo-input" accept="image/*" hidden />
+
+        <button class="sample-btn" id="btn-sample" type="button">サンプルで試す（町内会の会議）</button>
+        <p class="sample-note">試作用の短い会議テキストで、要約だけを試せます。</p>
+
+        <h2 class="section-title" id="history-title">最近のまとめ</h2>
+        <div id="history-list"></div>
+        <p class="history-empty" id="history-empty">まだまとめがありません。録音するか、文章を貼ってみてください。</p>
+      </section>
+
+      <!-- ================= 安心の仕組み ================= -->
+      <section id="view-assurance" class="view">
+        <button class="back-btn" data-back type="button">‹ 戻る</button>
+        <h2>このアプリの仕組み</h2>
+        <p class="lead">どのAIが、どこで処理しているかを、はっきり書いておきます。</p>
+
+        <div class="assurance-sec">
+          <h3>まとめるのは、スマホの中のAIです</h3>
+          <p>録音・写真・文章をまとめるのは、このスマホの中で動くAIです。遠くのコンピューターに送って処理するのではありません。</p>
+        </div>
+
+        <div class="assurance-sec">
+          <h3>使っているAIは3つです</h3>
+          <div class="assurance-ai">
+            <span class="role">音声の文字起こし</span>
+            <span class="name">Whisper</span> <span class="from">（OpenAIが公開）</span>
+          </div>
+          <div class="assurance-ai">
+            <span class="role">要約</span>
+            <span class="name">Qwen</span> <span class="from">（アリババが公開した小型AI）</span>
+          </div>
+          <div class="assurance-ai">
+            <span class="role">写真の文字読み取り</span>
+            <span class="name">Tesseract</span>
+          </div>
+          <p class="assurance-note">どれも公開されている無料の部品です。</p>
+        </div>
+
+        <div class="assurance-sec">
+          <h3>あなたの内容は、外に出ません</h3>
+          <p>あなたの録音・写真・文章が、スマホの外に出ることはありません。サーバーにも、作った人のところにも送られません。</p>
+        </div>
+
+        <div class="assurance-sec">
+          <h3>外部のAIサービスは使っていません</h3>
+          <p>ChatGPTのような外部のAIサービスは使っていません。アカウント登録も、利用料もありません。</p>
+        </div>
+
+        <div class="assurance-sec">
+          <h3>ダウンロードは、最初だけです</h3>
+          <p>最初に開いたときだけ、AIの部品（合計 約1.2GB）をダウンロードします。2回目からは通信なしで動きます。</p>
+        </div>
+      </section>
+
+      <!-- ================= 録音 ================= -->
+      <section id="view-record" class="view">
+        <button class="back-btn" data-back type="button">‹ 戻る</button>
+        <h2>録音する</h2>
+        <div class="notice-wrap">
+          <button class="notice-toggle" type="button" aria-expanded="false" aria-controls="notice-record">
+            <span class="notice-toggle-label"><span class="notice-toggle-icon" aria-hidden="true">⚠</span>注意書き</span>
+            <span class="notice-toggle-chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span>
+          </button>
+          <div class="notice-panel" id="notice-record" hidden>
+            <div class="warn-box">録音中は<b>画面を消さないでください</b>。画面を消したり、他のアプリに切り替えると、録音が止まってしまうことがあります。</div>
+            <button class="notice-close" type="button">閉じる</button>
+          </div>
+        </div>
+        <div class="rec-stage">
+          <div class="rec-dot" id="rec-dot">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3"/></svg>
+          </div>
+          <div class="rec-time" id="rec-time">0:00</div>
+          <p class="rec-state" id="rec-state">準備ができたら「録音をはじめる」を押してください</p>
+        </div>
+        <div class="row-btns">
+          <button class="primary-btn" id="btn-rec-start" type="button">録音をはじめる</button>
+          <button class="primary-btn" id="btn-rec-stop" type="button" style="display:none;">とめて、まとめる</button>
+          <button class="ghost-btn" id="btn-rec-cancel" type="button" style="display:none;">録音をやめる</button>
+        </div>
+      </section>
+
+      <!-- ================= 文章を貼る ================= -->
+      <section id="view-paste" class="view">
+        <button class="back-btn" data-back type="button">‹ 戻る</button>
+        <h2>文章を貼る</h2>
+        <p class="lead">会議の文字起こし、本の抜き書き、長いメモなどを貼り付けてください。そのまま要約します。</p>
+        <textarea id="paste-text" placeholder="ここに文章を貼り付けてください"></textarea>
+        <p class="char-count"><span id="char-count">0</span> 文字</p>
+        <div class="row-btns">
+          <button class="primary-btn" id="btn-paste-run" type="button">まとめる</button>
+          <button class="text-btn" id="btn-paste-sample" type="button">サンプルの文章を入れる</button>
+        </div>
+      </section>
+
+      <!-- ================= 写真で取り込む ================= -->
+      <section id="view-photo" class="view">
+        <button class="back-btn" data-back type="button">‹ 戻る</button>
+        <h2>写真で取り込む</h2>
+        <p class="lead">本や書類、プリントの写真から文字を読み取って、そのまま要約します。写真は1枚ずつ追加でき、ページの順番に文章がつながります。</p>
+        <div class="notice-wrap">
+          <button class="notice-toggle" type="button" aria-expanded="false" aria-controls="notice-photo">
+            <span class="notice-toggle-label"><span class="notice-toggle-icon" aria-hidden="true">⚠</span>注意書き</span>
+            <span class="notice-toggle-chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span>
+          </button>
+          <div class="notice-panel" id="notice-photo" hidden>
+            <div class="warn-box">
+              <b>横書きの印刷文字向けです。</b>縦書き・手書きは読み取りが苦手で、間違いが多くなります。<br />
+              初めて使うときだけ、日本語の読み取りデータ（約16MB）をダウンロードします。Wi-Fiをおすすめします。<br />
+              写真も、読み取った文字も、<b>スマホの外に出ません</b>（読み取りはこの端末の中で行います）。
+            </div>
+            <button class="notice-close" type="button">閉じる</button>
+          </div>
+        </div>
+        <div class="row-btns">
+          <button class="primary-btn" id="btn-photo-add" type="button">写真を撮る・選ぶ</button>
+        </div>
+        <p class="page-info" id="photo-page-info"></p>
+        <div class="page-thumbs" id="photo-thumbs"></div>
+        <div class="progress-wrap photo-progress" id="photo-progress-wrap" style="display:none;">
+          <div class="progress"><i id="photo-progress-bar"></i></div>
+          <p class="progress-text" id="photo-progress-text"></p>
+        </div>
+        <p class="progress-text" id="photo-status"></p>
+        <textarea id="photo-text" placeholder="読み取った文章がここに入ります。間違いがあれば、要約の前に直せます" style="margin-top:14px;"></textarea>
+        <p class="char-count"><span id="photo-char-count">0</span> 文字</p>
+        <div class="row-btns">
+          <button class="primary-btn" id="btn-photo-run" type="button">まとめる</button>
+          <button class="text-btn" id="btn-photo-clear" type="button">全部消す</button>
+        </div>
+      </section>
+
+      <!-- ================= 処理中 ================= -->
+      <section id="view-process" class="view">
+        <h2 style="margin-top:14px;">まとめています</h2>
+        <p class="lead" id="process-lead">しばらくお待ちください。長い録音ほど時間がかかります。</p>
+        <ol class="steps" id="steps">
+          <li class="step" data-step="model"><span class="dot">1</span><span><span class="lbl">モデル読み込み</span><span class="sub" data-sub style="display:block;"></span></span></li>
+          <li class="step" data-step="asr"><span class="dot">2</span><span><span class="lbl">文字起こし</span><span class="sub" data-sub style="display:block;"></span></span></li>
+          <li class="step" data-step="extract"><span class="dot">3</span><span><span class="lbl">決まったこと・宿題の抜き出し</span><span class="sub" data-sub style="display:block;"></span></span></li>
+          <li class="step" data-step="essence"><span class="dot">4</span><span><span class="lbl">一番の悩みを言葉にする</span><span class="sub" data-sub style="display:block;"></span></span></li>
+          <li class="step" data-step="core"><span class="dot">5</span><span><span class="lbl">芯の作成</span><span class="sub" data-sub style="display:block;"></span></span></li>
+        </ol>
+        <div class="progress-wrap" id="progress-wrap" style="display:none;">
+          <div class="progress"><i id="progress-bar"></i></div>
+          <p class="progress-text" id="progress-text"></p>
+        </div>
+        <p class="progress-text" id="process-status"></p>
+        <div class="notice-wrap">
+          <button class="notice-toggle" type="button" aria-expanded="false" aria-controls="notice-process">
+            <span class="notice-toggle-label"><span class="notice-toggle-icon" aria-hidden="true">⚠</span>注意書き</span>
+            <span class="notice-toggle-chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span>
+          </button>
+          <div class="notice-panel" id="notice-process" hidden>
+            <div class="process-privacy">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+              <span>このスマホの中のAI（Whisper・Qwen）が処理しています。録音は外に出ません。</span>
+            </div>
+            <button class="notice-close" type="button">閉じる</button>
+          </div>
+        </div>
+        <div class="error-box" id="process-error">
+          <b>うまくいきませんでした</b>
+          <span id="process-error-text"></span>
+          <div class="row-btns" style="margin-top:12px;">
+            <button class="primary-btn" id="btn-retry" type="button">もう一度試す</button>
+            <button class="ghost-btn" id="btn-error-home" type="button">ホームに戻る</button>
+          </div>
+        </div>
+        <button class="ghost-btn" id="btn-process-cancel" type="button">やめる</button>
+      </section>
+
+      <!-- ================= 結果 ================= -->
+      <section id="view-result" class="view">
+        <button class="back-btn" data-back type="button">‹ 戻る</button>
+        <p class="result-meta" id="result-meta"></p>
+        <div class="date-row">
+          <label class="date-label" for="result-date"><span class="dic" aria-hidden="true">📅</span>会議の日付</label>
+          <input type="date" id="result-date" />
+        </div>
+        <p class="date-note">昨日の会議を今日まとめた場合は、会議をした日に直せます。カレンダーや一覧は、この日付で並びます。</p>
+        <div class="core-card">
+          <p class="k">芯</p>
+          <p class="core-text serif" id="result-core"></p>
+          <p class="essence" id="result-essence" style="display:none;"><b>一番の悩み：</b><span id="result-essence-text"></span></p>
+        </div>
+
+        <div class="result-sec">
+          <h3>決まったこと</h3>
+          <ul id="result-decisions"></ul>
+          <p class="none" id="result-decisions-none" style="display:none;">見つかりませんでした。</p>
+        </div>
+
+        <div class="result-sec">
+          <h3>宿題</h3>
+          <ul id="result-homework"></ul>
+          <p class="none" id="result-homework-none" style="display:none;">見つかりませんでした。</p>
+        </div>
+
+        <div class="stamp-sec">
+          <p class="stamp-sec-title">スタンプ</p>
+          <p class="stamp-sec-note" id="stamp-note">どこでの会議・会話かを示す印です。タップで付け替えできます。</p>
+          <div class="stamp-picker" id="stamp-picker"></div>
+        </div>
+
+        <div class="result-actions">
+          <button class="ghost-btn star-toggle" id="btn-star" type="button" aria-pressed="false" style="margin-top:0;">☆ 重要マークを付ける</button>
+          <button class="primary-btn share-btn" id="btn-share" type="button">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13M7 8l5-5 5 5"/><path d="M4 15v6h16v-6"/></svg>
+            共有する
+          </button>
+          <button class="ghost-btn" id="btn-toggle-transcript" type="button">全文を見る</button>
+          <div class="transcript-box" id="transcript-box"></div>
+          <button class="ghost-btn danger-btn" id="btn-delete" type="button">このまとめを消す</button>
+        </div>
+      </section>
+
+      <!-- ================= カレンダー ================= -->
+      <section id="view-calendar" class="view">
+        <button class="back-btn" data-back type="button">‹ 戻る</button>
+        <h2>カレンダー</h2>
+        <p class="lead">会議をした日に、その会議・会話のスタンプが付きます。日を押すと、その日のまとめが出ます。</p>
+        <div class="cal-head">
+          <button class="cal-nav-btn" id="cal-prev" type="button" aria-label="前の月へ">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <span class="cal-label" id="cal-label"></span>
+          <button class="cal-nav-btn" id="cal-next" type="button" aria-label="次の月へ">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+        <div class="cal-week" aria-hidden="true"><span class="sun">日</span><span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span class="sat">土</span></div>
+        <div class="cal-grid" id="cal-grid"></div>
+        <h3 class="section-title" id="cal-day-title">日を選んでください</h3>
+        <div id="cal-day-list"></div>
+        <p class="history-empty" id="cal-day-empty" style="display:none;">この日のまとめはありません。</p>
+      </section>
+
+    </main>
+
+    <!-- ================= サイドメニュー（ドロワー） ================= -->
+    <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+    <nav class="drawer" id="drawer" aria-label="メニュー" aria-hidden="true">
+      <div class="drawer-head">
+        <span class="drawer-title">MENU</span>
+        <button class="drawer-close" id="btn-drawer-close" type="button" aria-label="メニューを閉じる">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <button class="drawer-item" type="button" data-drawer="all">
+        <span class="dic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5h14M5 10h14M5 15h14M5 20h9"/></svg></span>
+        <span>すべてのまとめ<span class="dsub">ホームの一覧を全部表示します</span></span>
+      </button>
+      <button class="drawer-item" type="button" data-drawer="starred">
+        <span class="dic star" aria-hidden="true">★</span>
+        <span>重要なまとめ<span class="dsub">星マークを付けたものだけ表示します</span></span>
+      </button>
+      <p class="drawer-subhead">スタンプ別</p>
+      <button class="drawer-item mini" type="button" data-stamp-filter="home">
+        <span class="dic" aria-hidden="true">🏠</span>
+        <span>自宅</span>
+      </button>
+      <button class="drawer-item mini" type="button" data-stamp-filter="work">
+        <span class="dic" aria-hidden="true">🏢</span>
+        <span>仕事</span>
+      </button>
+      <button class="drawer-item mini" type="button" data-stamp-filter="group">
+        <span class="dic" aria-hidden="true">👥</span>
+        <span>町内会・集まり</span>
+      </button>
+      <button class="drawer-item mini" type="button" data-stamp-filter="phone">
+        <span class="dic" aria-hidden="true">📞</span>
+        <span>電話</span>
+      </button>
+      <button class="drawer-item mini" type="button" data-stamp-filter="book">
+        <span class="dic" aria-hidden="true">📖</span>
+        <span>本・書類</span>
+      </button>
+      <button class="drawer-item mini" type="button" data-stamp-filter="out">
+        <span class="dic" aria-hidden="true">🚗</span>
+        <span>外出</span>
+      </button>
+      <button class="drawer-item mini" type="button" data-stamp-filter="other">
+        <span class="dic" aria-hidden="true">❓</span>
+        <span>その他</span>
+      </button>
+      <button class="drawer-item" type="button" data-drawer="calendar">
+        <span class="dic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>
+        <span>カレンダー<span class="dsub">日付けごとにまとめを探せます</span></span>
+      </button>
+      <button class="drawer-item" type="button" data-drawer="assurance">
+        <span class="dic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+        <span>安心の仕組み<span class="dsub">どのAIが、どこで処理しているか</span></span>
+      </button>
+      <button class="drawer-item" type="button" data-drawer="notice">
+        <span class="dic" style="color:#ffd968;" aria-hidden="true">⚠</span>
+        <span>注意書き<span class="dsub">ダウンロード容量などの注意です</span></span>
+      </button>
+    </nav>
+
+    <div id="toast" role="status"></div>
+
+    <script>
+    'use strict';
+    /* ============================================================
+       芯まとめ 試作品
+       録音・文章 → 文字起こし(Whisper) → 3段要約(Qwen2.5-1.5B)
+       すべてブラウザ内（Transformers.js）で処理し、端末の外に出さない。
+       ============================================================ */
+    /* AIライブラリの置き場所。1か所が遮断・停滞しても次を試せるよう複数用意する */
+    var TF_URLS = [
+      'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.1/dist/transformers.min.js',
+      'https://unpkg.com/@huggingface/transformers@3.3.1/dist/transformers.min.js',
+      'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.1/dist/transformers.min.js'
+    ];
+    var LS_KEY = 'shinmatome.history.v1';
+
+    function $(s) { return document.querySelector(s); }
+    function $all(s) { return Array.prototype.slice.call(document.querySelectorAll(s)); }
+
+    var toastTimer = null;
+    function toast(msg) {
+      var t = $('#toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { t.classList.remove('show'); }, 3200);
+    }
+
+    function showView(name) {
+      $all('.view').forEach(function (v) { v.classList.remove('active'); });
+      $('#view-' + name).classList.add('active');
+      window.scrollTo(0, 0);
+    }
+    $all('[data-back]').forEach(function (b) {
+      b.addEventListener('click', function () { showView('home'); renderHistory(); });
+    });
+
+    /* ---------------- 注意書き（ボタン式アコーディオン） ---------------- */
+    $all('.notice-toggle').forEach(function (btn) {
+      var panel = document.getElementById(btn.getAttribute('aria-controls'));
+      if (!panel) return;
+      btn.addEventListener('click', function () {
+        var open = btn.getAttribute('aria-expanded') === 'true';
+        btn.setAttribute('aria-expanded', open ? 'false' : 'true');
+        panel.hidden = open;
+      });
+      var closeBtn = panel.querySelector('.notice-close');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', function () {
+          btn.setAttribute('aria-expanded', 'false');
+          panel.hidden = true;
+          btn.focus();
+        });
+      }
+    });
+
+    function fmtDate(ts) {
+      var d = new Date(ts);
+      return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+        ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    }
+    /* ---------------- 会議の日付（dateフィールド） ----------------
+       まとめを作った日ではなく「会議をした日」。既定は作成日。
+       旧データ（dateなし）は作成日をそのまま会議の日付として扱う。 */
+    function toDateStr(ts) {
+      var d = new Date(ts);
+      return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    }
+    function dateOf(e) {
+      if (e && /^\d{4}-\d{2}-\d{2}$/.test(e.date || '')) return e.date;
+      return toDateStr(e ? e.ts : Date.now());
+    }
+    function entryDateKey(e) {
+      var p = dateOf(e).split('-');
+      return Number(p[0]) + '-' + (Number(p[1]) - 1) + '-' + Number(p[2]);
+    }
+    function fmtDay(str) {
+      var p = String(str || '').split('-');
+      if (p.length !== 3) return '';
+      var y = Number(p[0]), m = Number(p[1]), d = Number(p[2]);
+      return (y !== new Date().getFullYear() ? y + '年' : '') + m + '月' + d + '日';
+    }
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    /* ---------------- スタンプ（どこで・何の会議か） ---------------- */
+    var STAMPS = {
+      home: { icon: '🏠', label: '自宅' },
+      work: { icon: '🏢', label: '仕事' },
+      group: { icon: '👥', label: '町内会・集まり' },
+      phone: { icon: '📞', label: '電話' },
+      book: { icon: '📖', label: '本・書類' },
+      out: { icon: '🚗', label: '外出' },
+      other: { icon: '❓', label: 'その他' }
+    };
+    var STAMP_ORDER = ['home', 'work', 'group', 'phone', 'book', 'out', 'other'];
+    function stampOf(e) { return (e && STAMPS[e.stamp]) ? e.stamp : 'other'; }
+
+    /* ---------------- 履歴（この端末の中だけに保存） ---------------- */
+    function loadHistory() {
+      try {
+        var h = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
+        return Array.isArray(h) ? h : [];
+      } catch (e) { return []; }
+    }
+    function saveEntry(entry) {
+      var h = loadHistory();
+      h.unshift(entry);
+      h = h.slice(0, 30);
+      try { localStorage.setItem(LS_KEY, JSON.stringify(h)); }
+      catch (e) {
+        /* 容量いっぱいのときは古いものから落として再挑戦 */
+        try {
+          h = h.slice(0, 10);
+          localStorage.setItem(LS_KEY, JSON.stringify(h));
+        } catch (e2) { /* 保存できなくても結果表示は続ける */ }
+      }
+      renderHistory();
+    }
+    function deleteEntry(id) {
+      var h = loadHistory().filter(function (e) { return e.id !== id; });
+      try { localStorage.setItem(LS_KEY, JSON.stringify(h)); } catch (e) {}
+      renderHistory();
+    }
+    /* ---------------- 一覧（すべてのまとめ／重要なまとめ） ---------------- */
+    var listMode = 'all'; /* 'all' | 'starred' */
+    function historyItemHTML(e) {
+      var title = e.core || e.essence || '（タイトルなし）';
+      var sk = stampOf(e);
+      return '<div class="history-item" role="button" tabindex="0" data-id="' + esc(e.id) + '">' +
+        '<span class="meta"><span class="date">' + esc(fmtDay(dateOf(e))) + '</span><br>' +
+        '<span class="chip">' + esc(e.kindLabel || 'まとめ') + '</span></span>' +
+        '<span class="hbody"><span class="ttl">' + esc(title) + '</span>' +
+        '<span class="stamp-chip sc-' + sk + '">' + STAMPS[sk].icon + ' ' + STAMPS[sk].label + '</span></span>' +
+        '<button class="star-btn' + (e.starred ? ' on' : '') + '" type="button" data-star="' + esc(e.id) + '"' +
+        ' aria-pressed="' + (e.starred ? 'true' : 'false') + '" aria-label="重要マーク">' +
+        (e.starred ? '★' : '☆') + '</button></div>';
+    }
+    function bindHistoryItems(container) {
+      Array.prototype.forEach.call(container.querySelectorAll('.history-item'), function (item) {
+        function open() {
+          var id = item.getAttribute('data-id');
+          var entry = loadHistory().filter(function (e) { return e.id === id; })[0];
+          if (entry) showResult(entry);
+        }
+        item.addEventListener('click', open);
+        item.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); }
+        });
+      });
+      Array.prototype.forEach.call(container.querySelectorAll('.star-btn'), function (btn) {
+        btn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          toggleStar(btn.getAttribute('data-star'));
+        });
+      });
+    }
+    function toggleStar(id) {
+      var changed = null;
+      var h = loadHistory().map(function (e) {
+        if (e.id === id) { e.starred = !e.starred; changed = e; }
+        return e;
+      });
+      try { localStorage.setItem(LS_KEY, JSON.stringify(h)); } catch (e) {}
+      if (currentEntry && currentEntry.id === id && changed) {
+        currentEntry.starred = changed.starred;
+        updateStarButton();
+      }
+      renderHistory();
+      renderCalDayList();
+      if (changed) toast(changed.starred ? '★ 重要マークを付けました' : '重要マークを外しました');
+    }
+    function renderHistory() {
+      var list = $('#history-list');
+      var h = loadHistory();
+      var empty = $('#history-empty');
+      if (listMode === 'starred') {
+        $('#history-title').textContent = '★ 重要なまとめ';
+        h = h.filter(function (e) { return e.starred; });
+        empty.textContent = '重要なまとめはまだありません。一覧や結果画面の星マーク（☆）を押すと、ここに集まります。';
+      } else if (listMode.indexOf('stamp:') === 0) {
+        var sk = listMode.slice(6);
+        var st = STAMPS[sk] || STAMPS.other;
+        $('#history-title').textContent = st.icon + ' ' + st.label + 'のまとめ';
+        h = h.filter(function (e) { return stampOf(e) === sk; });
+        empty.textContent = '「' + st.label + '」のスタンプが付いたまとめはまだありません。結果画面でスタンプを付けると、ここに集まります。';
+      } else {
+        $('#history-title').textContent = '最近のまとめ';
+        empty.textContent = 'まだまとめがありません。録音するか、文章を貼ってみてください。';
+      }
+      empty.style.display = h.length ? 'none' : 'block';
+      list.innerHTML = h.map(historyItemHTML).join('');
+      bindHistoryItems(list);
+    }
+
+    /* ---------------- サイドメニュー（ドロワー） ---------------- */
+    function openDrawer() {
+      var d = $('#drawer'), b = $('#drawer-backdrop');
+      b.hidden = false;
+      /* 表示してからクラスを付け、スライドとフェードを効かせる */
+      requestAnimationFrame(function () {
+        b.classList.add('show');
+        d.classList.add('open');
+      });
+      d.setAttribute('aria-hidden', 'false');
+      document.body.style.overflow = 'hidden';
+    }
+    function closeDrawer() {
+      var d = $('#drawer'), b = $('#drawer-backdrop');
+      d.classList.remove('open');
+      b.classList.remove('show');
+      d.setAttribute('aria-hidden', 'true');
+      document.body.style.overflow = '';
+      setTimeout(function () { if (!d.classList.contains('open')) b.hidden = true; }, 240);
+    }
+    $('#btn-menu').addEventListener('click', openDrawer);
+    $('#btn-go-calendar').addEventListener('click', function () {
+      showView('calendar');
+      renderCalendar();
+    });
+    $('#btn-drawer-close').addEventListener('click', closeDrawer);
+    $('#drawer-backdrop').addEventListener('click', closeDrawer);
+    $all('[data-drawer]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var act = btn.getAttribute('data-drawer');
+        closeDrawer();
+        if (act === 'all' || act === 'starred') {
+          listMode = act;
+          showView('home');
+          renderHistory();
+          var t = $('#history-title');
+          if (t && t.scrollIntoView) t.scrollIntoView({ block: 'start' });
+        } else if (act === 'calendar') {
+          showView('calendar');
+          renderCalendar();
+        } else if (act === 'assurance') {
+          showView('assurance');
+        } else if (act === 'notice') {
+          showView('home');
+          var toggle = document.querySelector('#view-home .notice-toggle');
+          var panel = document.getElementById('notice-home');
+          if (toggle && panel) {
+            toggle.setAttribute('aria-expanded', 'true');
+            panel.hidden = false;
+            if (toggle.scrollIntoView) toggle.scrollIntoView({ block: 'center' });
+          }
+        }
+      });
+    });
+
+    $all('[data-stamp-filter]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        listMode = 'stamp:' + btn.getAttribute('data-stamp-filter');
+        closeDrawer();
+        showView('home');
+        renderHistory();
+        var t = $('#history-title');
+        if (t && t.scrollIntoView) t.scrollIntoView({ block: 'start' });
+      });
+    });
+
+    /* ---------------- カレンダー（会議の日付で判定） ---------------- */
+    var calCursor = new Date();
+    calCursor.setDate(1);
+    var calSelectedKey = null;
+    function dateKey(ts) {
+      var d = new Date(ts);
+      return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate();
+    }
+    function renderCalendar() {
+      var y = calCursor.getFullYear(), m = calCursor.getMonth();
+      $('#cal-label').textContent = y + '年' + (m + 1) + '月';
+      var dayStamps = {};
+      loadHistory().forEach(function (e) {
+        var k = entryDateKey(e);
+        if (!dayStamps[k]) dayStamps[k] = [];
+        dayStamps[k].push(stampOf(e));
+      });
+      var firstDow = new Date(y, m, 1).getDay();
+      var days = new Date(y, m + 1, 0).getDate();
+      var todayKey = dateKey(Date.now());
+      var html = '';
+      for (var i = 0; i < firstDow; i++) html += '<span class="cal-blank"></span>';
+      for (var d = 1; d <= days; d++) {
+        var k = y + '-' + m + '-' + d;
+        var stamps = dayStamps[k] || [];
+        var stampHtml = '';
+        if (stamps.length) {
+          stampHtml = '<span class="stamps">' + stamps.slice(0, 3).map(function (sk) {
+            return '<span aria-hidden="true">' + STAMPS[sk].icon + '</span>';
+          }).join('') + (stamps.length > 3 ? '<span class="more">+' + (stamps.length - 3) + '</span>' : '') + '</span>';
+        }
+        html += '<button class="cal-day' + (k === todayKey ? ' today' : '') +
+          (k === calSelectedKey ? ' selected' : '') + '" type="button" data-day="' + d + '"' +
+          ' aria-label="' + d + '日' + (stamps.length ? '、まとめ' + stamps.length + '件' : '') + '">' + d +
+          stampHtml + '</button>';
+      }
+      $('#cal-grid').innerHTML = html;
+      Array.prototype.forEach.call($('#cal-grid').querySelectorAll('.cal-day'), function (btn) {
+        btn.addEventListener('click', function () {
+          calSelectedKey = y + '-' + m + '-' + btn.getAttribute('data-day');
+          renderCalendar();
+        });
+      });
+      renderCalDayList();
+    }
+    function renderCalDayList() {
+      var listEl = $('#cal-day-list');
+      if (!listEl) return;
+      if (!calSelectedKey) {
+        $('#cal-day-title').textContent = '日を選んでください';
+        listEl.innerHTML = '';
+        $('#cal-day-empty').style.display = 'none';
+        return;
+      }
+      var parts = calSelectedKey.split('-');
+      $('#cal-day-title').textContent = (Number(parts[1]) + 1) + '月' + parts[2] + '日のまとめ';
+      var items = loadHistory().filter(function (e) { return entryDateKey(e) === calSelectedKey; });
+      $('#cal-day-empty').style.display = items.length ? 'none' : 'block';
+      listEl.innerHTML = items.map(historyItemHTML).join('');
+      bindHistoryItems(listEl);
+    }
+    $('#cal-prev').addEventListener('click', function () {
+      calCursor.setDate(1);
+      calCursor.setMonth(calCursor.getMonth() - 1);
+      renderCalendar();
+    });
+    $('#cal-next').addEventListener('click', function () {
+      calCursor.setDate(1);
+      calCursor.setMonth(calCursor.getMonth() + 1);
+      renderCalendar();
+    });
+
+    /* ---------------- サンプル（試作用の架空の会議） ---------------- */
+    var SAMPLE_TEXT = [
+      '町内会・夏祭り準備会議の文字起こし（試作用のサンプルです）。',
+      '司会：それでは今年の夏祭りの準備会議を始めます。まず開催日ですが、例年通り8月の第2土曜日、今年は8月9日で決めてよろしいでしょうか。全員：はい、それでお願いします。',
+      '司会：次に予算です。去年は30万円で、屋台の材料費が上がってかなり苦しかったですね。会計の鈴木さん、いかがですか。鈴木：今年は35万円でも厳しいと思います。45万円くらいないと、去年と同じ内容はできません。司会：では思い切って、今年の予算は45万円ということで決めましょう。積立金から補填します。全員：賛成です。',
+      '田中：予算も大事ですけど、私が一番心配なのは担い手です。神輿の担ぎ手も、屋台の当番も、毎年同じ顔ぶれで、みんな年を取ってきています。若い人が全然入ってこない。このままだと数年後に祭り自体が続けられなくなる気がします。佐藤：本当にそうですね。準備も当日も人手が足りなくて、去年は盆踊りの櫓を立てるのに半日かかりました。',
+      '司会：担い手の問題は今日結論は出ませんが、まず今年できることとして、担ぎ手募集のチラシを作って回覧板と一緒に配りましょう。田中さん、チラシの作成をお願いできますか。田中：分かりました。来週の金曜日までに作って、回覧に回せるようにします。',
+      '佐藤：あと、櫓の防護ネットが破れているので、新しいものに交換した方がいいです。司会：それは安全に関わるので、交換で決めましょう。佐藤さん、業者への見積もりをお願いします。佐藤：はい、7月末までに見積もりを取ります。',
+      '鈴木：予算45万円の内訳表も、私の方で今月末までに作って回覧板で報告します。司会：お願いします。では今日の会議はここまで。次回は7月12日に集まりましょう。'
+    ].join('\n');
+
+    /* ---------------- 録音 ---------------- */
+    var recorder = null, recChunks = [], recStream = null;
+    var recTimer = null, recStartAt = 0, wakeLock = null, recCancelled = false;
+
+    function setRecUI(recording) {
+      $('#btn-rec-start').style.display = recording ? 'none' : 'block';
+      $('#btn-rec-stop').style.display = recording ? 'block' : 'none';
+      $('#btn-rec-cancel').style.display = recording ? 'block' : 'none';
+      $('#rec-dot').classList.toggle('live', recording);
+      $('#rec-state').textContent = recording
+        ? '録音中です。画面を消さずに、そのままお話しください'
+        : '準備ができたら「録音をはじめる」を押してください';
+      if (!recording) $('#rec-time').textContent = '0:00';
+    }
+    function fmtElapsed(ms) {
+      var s = Math.floor(ms / 1000);
+      return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+    }
+    function stopRecTracks() {
+      if (recStream) { recStream.getTracks().forEach(function (t) { t.stop(); }); recStream = null; }
+      if (recTimer) { clearInterval(recTimer); recTimer = null; }
+      if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+    }
+    function startRecording() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+        toast('このブラウザでは録音に対応していません。「録音を取り込む」をお試しください。');
+        return;
+      }
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+        recStream = stream;
+        recChunks = [];
+        recCancelled = false;
+        try { recorder = new MediaRecorder(stream); }
+        catch (e) { recorder = new MediaRecorder(stream, {}); }
+        recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size) recChunks.push(ev.data); };
+        recorder.onstop = function () {
+          var type = (recorder && recorder.mimeType) || 'audio/mp4';
+          stopRecTracks();
+          setRecUI(false);
+          if (recCancelled) { showView('home'); return; }
+          var blob = new Blob(recChunks, { type: type });
+          if (!blob.size) { toast('録音データが空でした。もう一度お試しください。'); showView('home'); return; }
+          startProcess({ type: 'audio', blob: blob, kindLabel: '録音' });
+        };
+        recorder.start(1000);
+        recStartAt = Date.now();
+        recTimer = setInterval(function () {
+          $('#rec-time').textContent = fmtElapsed(Date.now() - recStartAt);
+        }, 500);
+        if (navigator.wakeLock && navigator.wakeLock.request) {
+          navigator.wakeLock.request('screen').then(function (wl) { wakeLock = wl; }).catch(function () {});
+        }
+        setRecUI(true);
+      }).catch(function () {
+        toast('マイクの使用が許可されませんでした。ブラウザの設定でマイクを許可してください。');
+      });
+    }
+    $('#btn-go-assurance').addEventListener('click', function () { showView('assurance'); });
+    $('#btn-go-record').addEventListener('click', function () { showView('record'); });
+    $('#btn-rec-start').addEventListener('click', startRecording);
+    $('#btn-rec-stop').addEventListener('click', function () {
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+    });
+    $('#btn-rec-cancel').addEventListener('click', function () {
+      recCancelled = true;
+      if (recorder && recorder.state !== 'inactive') { recorder.stop(); }
+      else { stopRecTracks(); setRecUI(false); showView('home'); }
+    });
+
+    /* ---------------- 音声ファイル取り込み ---------------- */
+    $('#btn-import').addEventListener('click', function () { $('#file-input').click(); });
+    $('#file-input').addEventListener('change', function (ev) {
+      var f = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      if (!f) return;
+      startProcess({ type: 'audio', blob: f, kindLabel: '取り込み' });
+    });
+
+    /* ---------------- 文章を貼る ---------------- */
+    var pasteArea = $('#paste-text');
+    pasteArea.addEventListener('input', function () {
+      $('#char-count').textContent = pasteArea.value.length.toLocaleString('ja-JP');
+    });
+    $('#btn-go-paste').addEventListener('click', function () { showView('paste'); pasteArea.focus(); });
+    $('#btn-paste-sample').addEventListener('click', function () {
+      pasteArea.value = SAMPLE_TEXT;
+      $('#char-count').textContent = pasteArea.value.length.toLocaleString('ja-JP');
+    });
+    $('#btn-paste-run').addEventListener('click', function () {
+      var text = pasteArea.value.trim();
+      if (text.length < 30) { toast('文章が短すぎます。もう少し長い文章を貼ってください。'); return; }
+      startProcess({ type: 'text', text: text, kindLabel: '文章' });
+    });
+    $('#btn-sample').addEventListener('click', function () {
+      startProcess({ type: 'text', text: SAMPLE_TEXT, kindLabel: 'サンプル' });
+    });
+
+    /* ---------------- 写真で取り込む（OCR / Tesseract.js） ----------------
+       画像も読み取った文字も端末の外に出さない。日本語データ(jpn)は
+       初回だけCDNから読み込み、ブラウザ内にキャッシュされる。 */
+    var TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js';
+    var tessLibPromise = null;
+    var photoPages = 0;
+    var photoBusy = false;
+
+    function loadTesseract() {
+      if (window.Tesseract) return Promise.resolve(window.Tesseract);
+      if (tessLibPromise) return tessLibPromise;
+      tessLibPromise = new Promise(function (resolve, reject) {
+        var settled = false;
+        var timer = setTimeout(function () {
+          if (settled) return;
+          settled = true;
+          tessLibPromise = null;
+          reject(new Error('文字読み取りの部品の読み込みが時間切れになりました。広告ブロックなどの拡張機能が止めていることがあります。このページではオフにして、もう一度お試しください'));
+        }, 45000);
+        var s = document.createElement('script');
+        s.src = TESS_URL;
+        s.onload = function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (window.Tesseract) resolve(window.Tesseract);
+          else reject(new Error('文字読み取りの部品を読み込めませんでした'));
+        };
+        s.onerror = function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          tessLibPromise = null;
+          reject(new Error('文字読み取りの部品を読み込めませんでした。通信環境を確認してください'));
+        };
+        document.head.appendChild(s);
+      });
+      return tessLibPromise;
+    }
+    function setPhotoStatus(msg) { $('#photo-status').textContent = msg || ''; }
+    function setPhotoProgress(pct, msg) {
+      var wrap = $('#photo-progress-wrap');
+      if (pct == null) { wrap.style.display = 'none'; return; }
+      wrap.style.display = 'block';
+      $('#photo-progress-bar').style.width = Math.round(pct) + '%';
+      if (msg != null) $('#photo-progress-text').textContent = msg;
+    }
+    function updatePhotoUI() {
+      $('#photo-char-count').textContent = $('#photo-text').value.length.toLocaleString('ja-JP');
+      $('#photo-page-info').textContent = photoPages
+        ? 'いま ' + photoPages + ' ページ取り込み済み。続けて撮ると、うしろにつながります'
+        : '';
+      $('#btn-photo-add').textContent = photoPages ? '次のページを撮る・選ぶ' : '写真を撮る・選ぶ';
+    }
+    /* 大きな写真は読み取り用に縮小する（長辺2000pxまで） */
+    function shrinkImage(file) {
+      return new Promise(function (resolve) {
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () {
+          var max = 2000;
+          var scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+          if (scale >= 1) { URL.revokeObjectURL(url); resolve(file); return; }
+          var cv = document.createElement('canvas');
+          cv.width = Math.round(img.naturalWidth * scale);
+          cv.height = Math.round(img.naturalHeight * scale);
+          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+          URL.revokeObjectURL(url);
+          if (cv.toBlob) {
+            cv.toBlob(function (b) { resolve(b || file); }, 'image/jpeg', 0.92);
+          } else { resolve(file); }
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); resolve(file); };
+        img.src = url;
+      });
+    }
+    function ocrLogger(m) {
+      if (!m) return;
+      if (m.status === 'recognizing text') {
+        setPhotoProgress(m.progress * 100, '文字を読み取っています… ' + Math.round(m.progress * 100) + '%');
+      } else if (/loading language traineddata|initializing api|loading tesseract/.test(m.status || '')) {
+        setPhotoProgress(2, '読み取りの準備をしています（初回は日本語データ約16MBを読み込みます）…');
+      }
+    }
+    function addPhotoPage(file) {
+      if (photoBusy) return;
+      photoBusy = true;
+      $('#btn-photo-add').disabled = true;
+      $('#btn-photo-run').disabled = true;
+      setPhotoStatus('写真を読み取っています…');
+      setPhotoProgress(2, '読み取りの準備をしています…');
+      shrinkImage(file).then(function (imgBlob) {
+        return loadTesseract().then(function (T) {
+          return T.recognize(imgBlob, 'jpn', { logger: ocrLogger });
+        });
+      }).then(function (res) {
+        var text = ((res && res.data && res.data.text) || '').trim();
+        photoPages += 1;
+        var thumbUrl = URL.createObjectURL(file);
+        var div = document.createElement('div');
+        div.className = 'page-thumb';
+        div.innerHTML = '<img alt="' + photoPages + 'ページ目の写真"><span>' + photoPages + 'ページ</span>';
+        div.querySelector('img').src = thumbUrl;
+        $('#photo-thumbs').appendChild(div);
+        var area = $('#photo-text');
+        area.value = (area.value ? area.value.replace(/\s+$/, '') + '\n' : '') + text;
+        updatePhotoUI();
+        if (text) {
+          toast(photoPages + 'ページ目を読み取りました');
+        } else {
+          toast('文字を読み取れませんでした。明るい場所で、文字にまっすぐ向けて撮り直してみてください');
+        }
+      }).catch(function (err) {
+        toast('読み取りに失敗しました：' + (err && err.message ? err.message : '不明なエラー'));
+      }).then(function () {
+        photoBusy = false;
+        $('#btn-photo-add').disabled = false;
+        $('#btn-photo-run').disabled = false;
+        setPhotoProgress(null);
+        setPhotoStatus('');
+      });
+    }
+    $('#btn-go-photo').addEventListener('click', function () { showView('photo'); updatePhotoUI(); });
+    $('#btn-photo-add').addEventListener('click', function () { $('#photo-input').click(); });
+    $('#photo-input').addEventListener('change', function (ev) {
+      var f = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      if (f) addPhotoPage(f);
+    });
+    $('#photo-text').addEventListener('input', updatePhotoUI);
+    $('#btn-photo-clear').addEventListener('click', function () {
+      if (photoBusy) return;
+      $('#photo-text').value = '';
+      $('#photo-thumbs').innerHTML = '';
+      photoPages = 0;
+      updatePhotoUI();
+    });
+    $('#btn-photo-run').addEventListener('click', function () {
+      var text = $('#photo-text').value.trim();
+      if (text.length < 30) { toast('読み取った文章が短すぎます。写真を追加するか、文章を直してください。'); return; }
+      startProcess({ type: 'text', text: text, kindLabel: '写真' });
+    });
+
+    /* ---------------- 音声 → 16kHz モノラル波形 ---------------- */
+    function audioToFloat32(blob) {
+      return blob.arrayBuffer().then(function (buf) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        var ctx = new AC();
+        return ctx.decodeAudioData(buf).then(function (decoded) {
+          var len = Math.max(1, Math.ceil(decoded.duration * 16000));
+          var offline = new OfflineAudioContext(1, len, 16000);
+          var src = offline.createBufferSource();
+          src.buffer = decoded;
+          src.connect(offline.destination);
+          src.start(0);
+          return offline.startRendering().then(function (rendered) {
+            if (ctx.close) ctx.close();
+            return rendered.getChannelData(0);
+          });
+        });
+      });
+    }
+
+/* ============================================================
+モデル読み込み（Transformers.js / Whisper / Qwen2.5-1.5B）
+============================================================ */
+var T = null; /* Transformers.js モジュール */
+var asrPipe = null; /* 文字起こしパイプライン */
+var llmPipe = null; /* 要約パイプライン */
+var asrModelName = '';
+var dlFiles = {}; /* ダウンロード進捗: file -> {loaded,total} */
+var lastDlProgressAt = 0; /* 最後にダウンロードが進んだ時刻（停滞検知用） */
+
+function hasWebGPU() { return!!navigator.gpu;}
+function fmtMB(bytes) {
+if (!bytes) return '0MB';
+var mb = bytes / (1024 * 1024);
+return (mb >= 100? Math.round(mb): Math.round(mb * 10) / 10) + 'MB';
+}
+function progressCallback(info) {
+if (info) lastDlProgressAt = Date.now();
+if (!info || info.status!== 'progress' ||!info.file) return;
+dlFiles[info.file] = { loaded: info.loaded || 0, total: info.total || 0};
+var loaded = 0, total = 0;
+Object.keys(dlFiles).forEach(function (k) { loaded += dlFiles[k].loaded; total += dlFiles[k].total;});
+if (total > 0) {
+$('#progress-wrap').style.display = 'block';
+$('#progress-bar').style.width = Math.min(100, Math.round(loaded / total * 100)) + '%';
+$('#progress-text').textContent = 'ダウンロード中： ' + fmtMB(loaded) + ' / ' + fmtMB(total) +
+'（終わるまで画面を閉じないでください）';
+}
+}
+function resetProgress() {
+dlFiles = {};
+$('#progress-wrap').style.display = 'none';
+$('#progress-bar').style.width = '0%';
+$('#progress-text').textContent = '';
+}
+function setStatus(msg) { $('#process-status').textContent = msg || '';}
+
+/* ライブラリ読み込み失敗のときに利用者へ出す説明（次に取る行動が分かる文面） */
+var LIB_FAIL_MESSAGE =
+'AIの部品（ライブラリ）を読み込めませんでした。\n' +
+'このページは、AIの部品をインターネット上の置き場所から読み込む作りです。止まってしまう原因は、たいてい次のどれかです。\n\n' +
+'1. 広告ブロックなどの拡張機能が読み込みを止めている\n' +
+'　→ このページを開いている間だけ拡張機能をオフにして、「もう一度試す」を押してください。\n\n' +
+'2. いまの表示場所（アプリやサイトの中の埋め込み表示）が、外部の部品を遮っている\n' +
+'　→ ページのアドレスをブラウザで直接開くと動くことがあります。\n\n' +
+'3. 通信が不安定\n' +
+'　→ Wi-Fiにつないでから、もう一度お試しください。';
+
+/* 制限時間つきの読み込み。時間内に終わらなければ失敗として次へ進む */
+function importWithTimeout(url, ms) {
+return Promise.race([
+import(url),
+new Promise(function (resolve, reject) {
+setTimeout(function () { reject(new Error('読み込みが時間切れになりました')); }, ms);
+})
+]);
+}
+
+function loadLib() {
+if (T) return Promise.resolve(T);
+var startedAt = Date.now();
+setStatus('AIの部品（ライブラリ）を読み込んでいます…');
+/* 待っている間、経過秒数と見当を表示し続ける（無言で固まらないように） */
+var tick = setInterval(function () {
+var sec = Math.floor((Date.now() - startedAt) / 1000);
+var msg = 'AIの部品（ライブラリ）を読み込んでいます…（' + sec + '秒経過）';
+if (sec >= 20) msg += '\n時間がかかっています。広告ブロックなどの拡張機能が止めていることがあります。';
+setStatus(msg);
+}, 1000);
+var chain = Promise.reject(new Error('__first__'));
+TF_URLS.forEach(function (url, i) {
+chain = chain.catch(function () {
+if (i > 0) setStatus('別の置き場所から読み込み直しています…（' + (i + 1) + 'か所目）');
+return importWithTimeout(url, 45000);
+});
+});
+return chain.then(function (mod) {
+clearInterval(tick);
+T = mod;
+T.env.allowLocalModels = false;
+T.env.useBrowserCache = true;
+setStatus('');
+return T;
+}).catch(function () {
+clearInterval(tick);
+var err = new Error(LIB_FAIL_MESSAGE);
+err.friendly = true;
+throw err;
+});
+}
+
+/* ダウンロードが2分半まったく進まなければ、固まったものとして打ち切る */
+function pipelineWithWatchdog(task, model, opts) {
+return new Promise(function (resolve, reject) {
+lastDlProgressAt = Date.now();
+var settled = false;
+var timer = setInterval(function () {
+if (Date.now() - lastDlProgressAt > 150000) {
+settled = true;
+clearInterval(timer);
+var e = new Error('モデルのダウンロードが止まって進みませんでした');
+e.stall = true;
+reject(e);
+}
+}, 5000);
+T.pipeline(task, model, opts).then(function (p) {
+if (!settled) { clearInterval(timer); resolve(p); }
+}).catch(function (e) {
+if (!settled) { clearInterval(timer); reject(e); }
+});
+});
+}
+
+/* 候補を順に試してパイプラインを作る */
+function tryPipelines(task, attempts) {
+var lastErr = null;
+var chain = Promise.resolve(null);
+attempts.forEach(function (att) {
+chain = chain.then(function (pipe) {
+if (pipe) return pipe;
+var opts = { progress_callback: progressCallback};
+Object.keys(att.opts).forEach(function (k) { opts[k] = att.opts[k];});
+return pipelineWithWatchdog(task, att.model, opts).then(function (p) {
+p.__model = att.model;
+return p;
+}).catch(function (e) { lastErr = e; return null;});
+});
+});
+return chain.then(function (pipe) {
+if (!pipe) {
+if (lastErr && lastErr.stall) {
+var err = new Error(
+'AIモデル本体のダウンロードが、途中で止まってしまいました。\n\n' +
+'・広告ブロックなどの拡張機能が止めていることがあります。このページではオフにして、「もう一度試す」を押してください。\n' +
+'・通信が不安定なときにも起きます。Wi-Fiにつないでお試しください。\n' +
+'ダウンロードは途中まで進んだ分が残るので、繰り返すと進むことがあります。');
+err.friendly = true;
+throw err;
+}
+throw (lastErr || new Error('モデルを読み込めませんでした'));
+}
+return pipe;
+});
+}
+function dedupeAttempts(attempts) {
+var seen = {}, out = [];
+attempts.forEach(function (a) {
+var key = a.model + '|' + a.opts.dtype + '|' + a.opts.device;
+if (!seen[key]) { seen[key] = 1; out.push(a);}
+});
+return out;
+}
+
+function loadASR() {
+if (asrPipe) return Promise.resolve(asrPipe);
+var gpu = hasWebGPU();
+var attempts = dedupeAttempts([
+{ model: 'onnx-community/whisper-small', opts: { dtype: 'q8', device: gpu? 'webgpu': 'wasm'}},
+{ model: 'onnx-community/whisper-small', opts: { dtype: 'q8', device: 'wasm'}},
+{ model: 'onnx-community/whisper-base', opts: { dtype: 'q8', device: 'wasm'}}
+]);
+setStepSub('model', gpu? '文字起こしモデルを読み込んでいます（初回は約250MB）': '文字起こしモデルを読み込んでいます（初回は約250MB）');
+return tryPipelines('automatic-speech-recognition', attempts).then(function (p) {
+asrPipe = p;
+asrModelName = p.__model || '';
+return p;
+});
+}
+function loadLLM() {
+if (llmPipe) return Promise.resolve(llmPipe);
+var gpu = hasWebGPU();
+var attempts = dedupeAttempts([
+{ model: 'onnx-community/Qwen2.5-1.5B-Instruct', opts: { dtype: 'q4', device: gpu? 'webgpu': 'wasm'}},
+{ model: 'onnx-community/Qwen2.5-1.5B-Instruct', opts: { dtype: 'q4', device: 'wasm'}},
+{ model: 'onnx-community/Qwen2.5-1.5B-Instruct', opts: { dtype: 'q8', device: 'wasm'}}
+]);
+return tryPipelines('text-generation', attempts).then(function (p) {
+llmPipe = p;
+return p;
+});
+}
+
+function transcribe(audioData) {
+return loadASR().then(function (pipe) {
+return pipe(audioData, {
+language: 'japanese',
+task: 'transcribe',
+chunk_length_s: 30,
+stride_length_s: 5,
+return_timestamps: false
+});
+}).then(function (out) {
+return ((out && out.text) || '').trim();
+});
+}
+
+/* Qwen へのチャット生成。返ってきた本文だけを取り出す */
+function chat(userText, maxTokens) {
+return loadLLM().then(function (pipe) {
+var messages = [
+{ role: 'system', content: 'あなたは会議や文章の要点を抜き出す日本語の要約アシスタントです。指示された形式だけを、簡潔に出力してください。文章に書かれていないことは推測で補わないでください。'},
+{ role: 'user', content: userText}
+];
+return pipe(messages, { max_new_tokens: maxTokens || 512, do_sample: false});
+}).then(function (out) {
+var gt = out && out[0] && out[0].generated_text;
+if (Array.isArray(gt)) {
+var last = gt[gt.length - 1];
+return ((last && last.content) || '').trim();
+}
+if (typeof gt === 'string') return gt.trim();
+return '';
+});
+}
+
+/* ============================================================
+3段要約： 1.抜き出し → 2.一番の悩み → 3.芯
+============================================================ */
+function chunkText(text, max) {
+if (text.length <= max) return [text];
+var chunks = [], start = 0;
+while (start < text.length) {
+var end = Math.min(start + max, text.length);
+if (end < text.length) {
+var cut = Math.max(text.lastIndexOf('。', end), text.lastIndexOf('\n', end));
+if (cut > start + Math.floor(max * 0.4)) end = cut + 1;
+}
+chunks.push(text.slice(start, end));
+start = end;
+}
+return chunks;
+}
+function uniq(arr) {
+var seen = {}, out = [];
+arr.forEach(function (s) { var k = s.replace(/\s/g, ''); if (!seen[k]) { seen[k] = 1; out.push(s);}});
+return out;
+}
+function parseExtraction(raw) {
+var decisions = [], homework = [], mode = null;
+String(raw || '').split(/\r?\n/).forEach(function (line) {
+var t = line.trim();
+if (!t) return;
+var bullet = t.match(/^[-・●*]\s*(.+)$/) || t.match(/^\d{1,2}[.、）)]\s*(.+)$/);
+if (!bullet && /決まったこと/.test(t) && t.length <= 24) { mode = 'd'; return;}
+if (!bullet && /宿題/.test(t) && t.length <= 24) { mode = 'h'; return;}
+if (bullet && mode) {
+var item = bullet[1].trim();
+if (item && item!== 'なし' && item!== '（なし）') {
+(mode === 'd'? decisions: homework).push(item);
+}
+}
+});
+if (!decisions.length &&!homework.length) {
+/* 形式通りでなかった場合の保険：行をそのまま決まったこと扱いにする */
+decisions = String(raw || '').split(/\r?\n/)
+.map(function (l) { return l.trim().replace(/^[-・●*]\s*/, '');})
+.filter(function (l) { return l &&!/決まったこと|宿題/.test(l);})
+.slice(0, 10);
+}
+return { decisions: uniq(decisions), homework: uniq(homework)};
+}
+function extractStage(text) {
+var chunks = chunkText(text, 2200);
+var all = { decisions: [], homework: []};
+var chain = Promise.resolve();
+chunks.forEach(function (chunk, idx) {
+chain = chain.then(function () {
+checkCancel();
+if (chunks.length > 1) setStatus('抜き出し中…（' + (idx + 1) + ' / ' + chunks.length + '）');
+var prompt =
+'次の文章は会議・会話の文字起こし、または本・メモの文章です。そこから「決まったこと」と「宿題」を漏れなく抜き出してください。\n\n' +
+'必ずこの形式だけを出力してください。説明や前置きは不要です。\n' +
+'決まったこと:\n- （決まった内容）\n' +
+'宿題:\n- （誰が）／（何を）／（いつまで）\n\n' +
+'決まったことが無ければ「決まったこと:」の下に「- なし」と書いてください。宿題も同じです。' +
+'宿題の担当者が文章に無ければ「担当未定」、期限が無ければ「期限未定」と書いてください。\n\n' +
+'\n' + chunk;
+return chat(prompt, 700).then(function (raw) {
+var parsed = parseExtraction(raw);
+all.decisions = all.decisions.concat(parsed.decisions);
+all.homework = all.homework.concat(parsed.homework);
+});
+});
+});
+return chain.then(function () {
+return { decisions: uniq(all.decisions), homework: uniq(all.homework)};
+});
+}
+function essenceStage(text, ext) {
+var prompt =
+'次の文章と、そこから抜き出した「決まったこと」「宿題」を読んでください。\n' +
+'この会議・文章で集まった人たち（書き手）が一番悩んでいること、集まった本当の理由を、1〜2文で短く言語化してください。' +
+'決定事項の列挙ではなく、背景にある一番の悩みを書いてください。出力はその文だけにしてください。\n\n' +
+'\n' + (ext.decisions.map(function (d) { return '- ' + d;}).join('\n') || '- なし') + '\n' +
+'\n' + (ext.homework.map(function (h) { return '- ' + h;}).join('\n') || '- なし') + '\n\n' +
+'\n' + text.slice(0, 3000);
+return chat(prompt, 220).then(function (raw) { return cleanSentence(raw);});
+}
+function coreStage(text, ext, essence) {
+var prompt =
+'次の材料から、この会議・文章の「芯」を書いてください。\n' +
+'芯とは、これだけ読めば全体が分かるという一番大事な要点です。2文以内で書いてください。' +
+'事務連絡や決定事項の列挙にせず、「一番の悩み」を踏まえて、本質が伝わる文にしてください。出力は芯の文だけにしてください。\n\n' +
+'\n' + essence + '\n' +
+'\n' + (ext.decisions.map(function (d) { return '- ' + d;}).join('\n') || '- なし') + '\n' +
+'\n' + (ext.homework.map(function (h) { return '- ' + h;}).join('\n') || '- なし') + '\n\n' +
+'\n' + text.slice(0, 1200);
+return chat(prompt, 220).then(function (raw) {
+var core = cleanSentence(raw).replace(/^芯[:：]\s*/, '');
+return core || essence;
+});
+}
+function cleanSentence(raw) {
+var t = String(raw || '').replace(/\s+/g, ' ').trim();
+t = t.replace(/^[「『""]+/, '').replace(/[」』""]+$/, '');
+return t;
+}
+
+/* ============================================================
+処理フロー
+============================================================ */
+var job = { cancelled: false};
+var lastSource = null;
+function checkCancel() { if (job.cancelled) throw new Error('__cancelled__');}
+
+function setStep(name, state, sub) {
+var li = document.querySelector('.step[data-step="' + name + '"]');
+if (!li) return;
+li.classList.remove('active', 'done', 'error', 'skipped');
+if (state) li.classList.add(state);
+var dot = li.querySelector('.dot');
+if (state === 'done') dot.textContent = '✓';
+else if (state === 'error') dot.textContent = '!';
+else dot.textContent = { model: '1', asr: '2', extract: '3', essence: '4', core: '5'}[name];
+if (sub!= null) setStepSub(name, sub);
+}
+function setStepSub(name, sub) {
+var li = document.querySelector('.step[data-step="' + name + '"]');
+if (!li) return;
+var el = li.querySelector('[data-sub]');
+if (el) el.textContent = sub || '';
+}
+function resetSteps(isAudio) {
+['model', 'asr', 'extract', 'essence', 'core'].forEach(function (s) { setStep(s, '', '');});
+if (!isAudio) setStep('asr', 'skipped', '文章からの場合は飛ばします');
+$('#process-error').classList.remove('show');
+resetProgress();
+setStatus('');
+}
+
+function startProcess(source) {
+lastSource = source;
+job.cancelled = false;
+var isAudio = source.type === 'audio';
+showView('process');
+resetSteps(isAudio);
+$('#process-lead').textContent = isAudio
+? '録音の長さによっては、しばらく時間がかかります。'
+: '文章を読み込んで、芯・決まったこと・宿題にまとめます。';
+
+var transcript = '';
+
+setStep('model', 'active');
+var modelReady = loadLib().then(function () {
+if (isAudio) return loadASR();
+return null;
+});
+
+modelReady.then(function () {
+checkCancel();
+setStep('model', 'done');
+if (!isAudio) { transcript = source.text; return null;}
+setStep('asr', 'active');
+setStatus('音声を読み込んでいます…');
+return audioToFloat32(source.blob).then(function (audioData) {
+checkCancel();
+setStatus('文字起こし中です。長い録音ほど時間がかかります…');
+return transcribe(audioData);
+}).then(function (text) {
+transcript = (text || '').trim();
+if (!transcript) throw new Error('音声から文字を読み取れませんでした。音量の大きい、はっきりした音声でお試しください。');
+setStep('asr', 'done');
+});
+}).then(function () {
+checkCancel();
+resetProgress();
+setStep('extract', 'active');
+setStepSub('extract', llmPipe? '': '要約モデルを読み込んでいます（初回は約900MB）');
+setStatus('決まったこと・宿題を抜き出しています…');
+return extractStage(transcript);
+}).then(function (ext) {
+checkCancel();
+setStep('extract', 'done');
+setStep('essence', 'active');
+setStatus('一番の悩みを言葉にしています…');
+return essenceStage(transcript, ext).then(function (essence) {
+return { ext: ext, essence: essence};
+});
+}).then(function (res) {
+checkCancel();
+setStep('essence', 'done');
+setStep('core', 'active');
+setStatus('芯を書いています…');
+return coreStage(transcript, res.ext, res.essence).then(function (core) {
+return { ext: res.ext, essence: res.essence, core: core};
+});
+}).then(function (res) {
+checkCancel();
+setStep('core', 'done');
+setStatus('');
+var entry = {
+id: 'e' + Date.now().toString(36) + Math.floor(Math.random() * 1000),
+ts: Date.now(),
+date: toDateStr(Date.now()),
+starred: false,
+stamp: 'other',
+kindLabel: source.kindLabel || 'まとめ',
+core: res.core,
+essence: res.essence,
+decisions: res.ext.decisions,
+homework: res.ext.homework,
+transcript: transcript
+};
+saveEntry(entry);
+showResult(entry, true);
+toast('まとめができました');
+}).catch(function (err) {
+if (err && err.message === '__cancelled__') { showView('home'); return;}
+var active = document.querySelector('.step.active');
+if (active) { active.classList.remove('active'); active.classList.add('error'); active.querySelector('.dot').textContent = '!';}
+setStatus('');
+$('#process-error-text').textContent = (err && err.friendly)
+? err.message
+: '通信が不安定なときや、スマホの空き容量が少ないときに起きやすいエラーです。Wi-Fiにつないで、もう一度お試しください。' +
+'（詳細：' + (err && err.message? err.message: '不明なエラー') + '）';
+$('#process-error').classList.add('show');
+});
+}
+$('#btn-process-cancel').addEventListener('click', function () {
+job.cancelled = true;
+showView('home');
+});
+$('#btn-retry').addEventListener('click', function () {
+if (lastSource) startProcess(lastSource);
+});
+$('#btn-error-home').addEventListener('click', function () { showView('home');});
+
+/* ============================================================
+結果画面
+============================================================ */
+var currentEntry = null;
+function updateStarButton() {
+var btn = $('#btn-star');
+if (!btn || !currentEntry) return;
+var on = !!currentEntry.starred;
+btn.classList.toggle('on', on);
+btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+btn.textContent = on ? '★ 重要マーク付き（押すと外します）' : '☆ 重要マークを付ける';
+}
+function homeworkHTML(h) {
+var parts = String(h).split(/[／/]/).map(function (s) { return s.trim();}).filter(Boolean);
+if (parts.length >= 2) {
+return esc(parts[0]) + '<span class="hw-parts">' +
+esc(parts.slice(1).join(' ／ ')) + '</span>';
+}
+return esc(h);
+}
+function renderStampPicker() {
+var wrap = $('#stamp-picker');
+if (!wrap || !currentEntry) return;
+var cur = stampOf(currentEntry);
+wrap.innerHTML = STAMP_ORDER.map(function (k) {
+var s = STAMPS[k];
+return '<button type="button" class="stamp-pick sc-' + k + (k === cur ? ' sel' : '') + '" data-stamp="' + k + '"' +
+' aria-pressed="' + (k === cur ? 'true' : 'false') + '"><span class="sic" aria-hidden="true">' + s.icon + '</span>' + s.label + '</button>';
+}).join('');
+Array.prototype.forEach.call(wrap.querySelectorAll('.stamp-pick'), function (b) {
+b.addEventListener('click', function () { setStamp(currentEntry.id, b.getAttribute('data-stamp')); });
+});
+}
+function setStamp(id, key) {
+if (!STAMPS[key]) key = 'other';
+var h = loadHistory().map(function (e) { if (e.id === id) e.stamp = key; return e; });
+try { localStorage.setItem(LS_KEY, JSON.stringify(h)); } catch (e) {}
+if (currentEntry && currentEntry.id === id) currentEntry.stamp = key;
+renderHistory();
+renderCalDayList();
+renderStampPicker();
+toast('スタンプを「' + STAMPS[key].label + '」にしました');
+}
+function setMeetingDate(id, dateStr) {
+var h = loadHistory().map(function (e) { if (e.id === id) e.date = dateStr; return e; });
+try { localStorage.setItem(LS_KEY, JSON.stringify(h)); } catch (e) {}
+if (currentEntry && currentEntry.id === id) currentEntry.date = dateStr;
+renderHistory();
+renderCalendar();
+renderCalDayList();
+toast('会議の日付を ' + fmtDay(dateStr) + ' にしました');
+}
+function showResult(entry, isNew) {
+currentEntry = entry;
+$('#result-meta').textContent = fmtDate(entry.ts) + ' ・ ' + (entry.kindLabel || 'まとめ');
+$('#result-date').value = dateOf(entry);
+$('#result-core').textContent = entry.core || '（芯を作れませんでした）';
+if (entry.essence) {
+$('#result-essence').style.display = 'block';
+$('#result-essence-text').textContent = entry.essence;
+} else {
+$('#result-essence').style.display = 'none';
+}
+$('#result-decisions').innerHTML = (entry.decisions || []).map(function (d) {
+return '<li>' + esc(d) + '</li>';
+}).join('');
+$('#result-decisions-none').style.display = (entry.decisions && entry.decisions.length)? 'none': 'block';
+$('#result-homework').innerHTML = (entry.homework || []).map(function (h) {
+return '<li>' + homeworkHTML(h) + '</li>';
+}).join('');
+$('#result-homework-none').style.display = (entry.homework && entry.homework.length)? 'none': 'block';
+$('#transcript-box').textContent = entry.transcript || '';
+$('#transcript-box').classList.remove('show');
+$('#btn-toggle-transcript').textContent = '全文を見る';
+updateStarButton();
+$('#stamp-note').textContent = isNew
+? 'まとめができました。どこでの会議・会話か分かるよう、スタンプを選んでください（選ばなければ「その他」です）。'
+: 'どこでの会議・会話かを示す印です。タップで付け替えできます。';
+renderStampPicker();
+showView('result');
+}
+$('#result-date').addEventListener('change', function (ev) {
+if (!currentEntry) return;
+var v = ev.target.value;
+if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) { ev.target.value = dateOf(currentEntry); return; }
+if (v !== dateOf(currentEntry)) setMeetingDate(currentEntry.id, v);
+});
+$('#btn-star').addEventListener('click', function () {
+if (currentEntry) toggleStar(currentEntry.id);
+});
+$('#btn-toggle-transcript').addEventListener('click', function () {
+var box = $('#transcript-box');
+var open = box.classList.toggle('show');
+$('#btn-toggle-transcript').textContent = open? '全文を閉じる': '全文を見る';
+});
+$('#btn-delete').addEventListener('click', function () {
+if (!currentEntry) return;
+deleteEntry(currentEntry.id);
+currentEntry = null;
+toast('このまとめを消しました');
+showView('home');
+renderHistory();
+});
+$('#btn-share').addEventListener('click', function () {
+if (!currentEntry) return;
+var e = currentEntry;
+var lines = ['', e.core || '', '', ''];
+(e.decisions || []).forEach(function (d) { lines.push('・' + d);});
+if (!(e.decisions || []).length) lines.push('・なし');
+lines.push('', '');
+(e.homework || []).forEach(function (h) { lines.push('・' + h);});
+if (!(e.homework || []).length) lines.push('・なし');
+var text = lines.join('\n');
+if (navigator.share) {
+navigator.share({ title: '芯まとめ', text: text}).catch(function () {});
+} else if (navigator.clipboard && navigator.clipboard.writeText) {
+navigator.clipboard.writeText(text).then(function () {
+toast('まとめをコピーしました');
+}).catch(function () { toast('コピーできませんでした');});
+} else {
+toast('このブラウザでは共有に対応していません');
+}
+});
+
+/* ---------------- 初期表示 ---------------- */
+renderHistory();
+</script>
+</body>
+</html>
