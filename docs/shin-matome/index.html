@@ -552,11 +552,11 @@
             <div class="notice">
               <strong>初めて使うときだけ、AIモデルをダウンロードします</strong>
               <ul>
-                <li>文字起こしモデル：約150MB</li>
-                <li>要約モデル：約400MB</li>
+                <li>文字起こしモデル：約80MB</li>
+                <li>要約モデル：約800MB</li>
                 <li>写真の読み取りデータ：約16MB（「写真で取り込む」を使うときだけ）</li>
               </ul>
-              <p style="margin:8px 0 0;">合計 約550MB あるので、<b>Wi-Fiでの利用をおすすめします</b>。2回目以降はダウンロードしません（ブラウザの中に保存されます）。</p>
+              <p style="margin:8px 0 0;">合計 約900MB あるので、<b>Wi-Fiでの利用をおすすめします</b>。2回目以降はダウンロードしません（ブラウザの中に保存されます）。</p>
             </div>
             <p class="privacy-line">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
@@ -639,7 +639,7 @@
 
         <div class="assurance-sec">
           <h3>ダウンロードは、最初だけです</h3>
-          <p>最初に開いたときだけ、AIの部品（合計 約550MB）をダウンロードします。2回目からは通信なしで動きます。</p>
+          <p>最初に開いたときだけ、AIの部品（合計 約900MB）をダウンロードします。2回目からは通信なしで動きます。</p>
         </div>
       </section>
 
@@ -1658,7 +1658,7 @@ var attempts = dedupeAttempts([
 { model: 'onnx-community/whisper-base', opts: { dtype: 'q8', device: 'wasm'}},
 { model: 'onnx-community/whisper-base', opts: { dtype: 'q8', device: 'wasm'}}
 ]);
-setStepSub('model', gpu? '文字起こしモデルを読み込んでいます（初回は約150MB）': '文字起こしモデルを読み込んでいます（初回は約150MB）');
+setStepSub('model', gpu? '文字起こしモデルを読み込んでいます（初回は約80MB）': '文字起こしモデルを読み込んでいます（初回は約80MB）');
 return tryPipelines('automatic-speech-recognition', attempts).then(function (p) {
 asrPipe = p;
 asrModelName = p.__model || '';
@@ -1898,7 +1898,7 @@ releaseASR(); /* 要約モデルを読み込む前に、文字起こしモデル
 checkCancel();
 resetProgress();
 setStep('extract', 'active');
-setStepSub('extract', llmPipe? '': '要約モデルを読み込んでいます（初回は約400MB）');
+setStepSub('extract', llmPipe? '': '要約モデルを読み込んでいます（初回は約800MB）');
 setStatus('決まったこと・宿題を抜き出しています…');
 return extractStage(transcript);
 }).then(function (ext) {
