@@ -537,6 +537,8 @@
           <p class="sub">会議や電話の録音、本の写真、長い文章を、「芯」「決まったこと」「宿題」にまとめます。処理はすべてこのスマホの中だけで行います。</p>
         </header>
 
+        <p id="last-stage-note" style="display:none; margin:12px 0 0; padding:10px 12px; border:1px solid rgba(255,190,60,.55); border-radius:8px; color:#ffd97a; font-size:13px; line-height:1.5;"></p>
+
         <button class="assurance-btn" id="btn-go-assurance" type="button">
           <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
           <span class="tx"><b>安心の仕組み</b><span>どのAIが、どこで処理しているかを明記しています</span></span>
@@ -553,10 +555,10 @@
               <strong>初めて使うときだけ、AIモデルをダウンロードします</strong>
               <ul>
                 <li>文字起こしモデル：約80MB</li>
-                <li>要約モデル：約800MB</li>
+                <li>要約モデル：約480MB</li>
                 <li>写真の読み取りデータ：約16MB（「写真で取り込む」を使うときだけ）</li>
               </ul>
-              <p style="margin:8px 0 0;">合計 約900MB あるので、<b>Wi-Fiでの利用をおすすめします</b>。2回目以降はダウンロードしません（ブラウザの中に保存されます）。</p>
+              <p style="margin:8px 0 0;">合計 約560MB あるので、<b>Wi-Fiでの利用をおすすめします</b>。2回目以降はダウンロードしません（ブラウザの中に保存されます）。</p>
             </div>
             <p class="privacy-line">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
@@ -639,7 +641,7 @@
 
         <div class="assurance-sec">
           <h3>ダウンロードは、最初だけです</h3>
-          <p>最初に開いたときだけ、AIの部品（合計 約900MB）をダウンロードします。2回目からは通信なしで動きます。</p>
+          <p>最初に開いたときだけ、AIの部品（合計 約560MB）をダウンロードします。2回目からは通信なしで動きます。</p>
         </div>
       </section>
 
@@ -922,6 +924,7 @@
       $all('.view').forEach(function (v) { v.classList.remove('active'); });
       $('#view-' + name).classList.add('active');
       window.scrollTo(0, 0);
+      if (name === 'home' && typeof showLastStageNote === 'function') showLastStageNote();
     }
     $all('[data-back]').forEach(function (b) {
       b.addEventListener('click', function () { showView('home'); renderHistory(); });
@@ -1507,6 +1510,43 @@ var asrModelName = '';
 var dlFiles = {}; /* ダウンロード進捗: file -> {loaded,total} */
 var lastDlProgressAt = 0; /* 最後にダウンロードが進んだ時刻（停滞検知用） */
 
+/* ---- 切り分け用パンくず: 処理がどこまで進んだかを localStorage に残す（ページが落ちても次回起動時に分かる） ---- */
+var CRUMB_KEY = 'shinmatome.debug.lastStage';
+var dlLabel = ''; /* いまダウンロードしているモデルの表示名 */
+var dlPhase = ''; /* 'asr' | 'llm' | '' */
+var dlCrumbPct = 0; /* パンくずに記録済みの最大パーセント */
+function setCrumb(stage) {
+try { localStorage.setItem(CRUMB_KEY, stage); } catch (e) {}
+}
+function clearCrumb() {
+try { localStorage.removeItem(CRUMB_KEY); } catch (e) {}
+}
+var CRUMB_LABELS = {
+'lib-loaded': '部品（ライブラリ）の読み込み',
+'asr-download-start': '文字起こしモデルのダウンロード開始',
+'asr-download-done': '文字起こしモデルのダウンロード',
+'asr-loaded': '文字起こしモデルの読み込み',
+'asr-run-done': '文字起こし',
+'llm-download-start': '要約モデルのダウンロード開始',
+'llm-download-25%': '要約モデルのダウンロード（25%）',
+'llm-download-50%': '要約モデルのダウンロード（50%）',
+'llm-download-75%': '要約モデルのダウンロード（75%）',
+'llm-loaded': '要約モデルの読み込み',
+'llm-run-done': '要約の実行'
+};
+function showLastStageNote() {
+var el = document.getElementById('last-stage-note');
+if (!el) return;
+var stage = null;
+try { stage = localStorage.getItem(CRUMB_KEY); } catch (e) {}
+if (stage && CRUMB_LABELS[stage]) {
+el.textContent = '前回の試行は『' + CRUMB_LABELS[stage] + '』の段階で止まりました。';
+el.style.display = 'block';
+} else {
+el.style.display = 'none';
+}
+}
+
 function hasWebGPU() { return!!navigator.gpu;}
 function fmtMB(bytes) {
 if (!bytes) return '0MB';
@@ -1520,10 +1560,17 @@ dlFiles[info.file] = { loaded: info.loaded || 0, total: info.total || 0};
 var loaded = 0, total = 0;
 Object.keys(dlFiles).forEach(function (k) { loaded += dlFiles[k].loaded; total += dlFiles[k].total;});
 if (total > 0) {
+var pct = Math.min(100, Math.round(loaded / total * 100));
 $('#progress-wrap').style.display = 'block';
-$('#progress-bar').style.width = Math.min(100, Math.round(loaded / total * 100)) + '%';
-$('#progress-text').textContent = 'ダウンロード中： ' + fmtMB(loaded) + ' / ' + fmtMB(total) +
+$('#progress-bar').style.width = pct + '%';
+$('#progress-text').textContent = (dlLabel? dlLabel + 'を': '') + 'ダウンロード中： ' + pct + '%（' + fmtMB(loaded) + ' / ' + fmtMB(total) + '）' +
 '（終わるまで画面を閉じないでください）';
+if (dlPhase === 'llm') {
+[25, 50, 75].forEach(function (t) {
+if (pct >= t && dlCrumbPct < t) { dlCrumbPct = t; setCrumb('llm-download-' + t + '%'); }
+});
+}
+if (dlPhase === 'asr' && pct >= 100) setCrumb('asr-download-done');
 }
 }
 function resetProgress() {
@@ -1578,6 +1625,7 @@ clearInterval(tick);
 T = mod;
 T.env.allowLocalModels = false;
 T.env.useBrowserCache = true;
+setCrumb('lib-loaded');
 setStatus('');
 return T;
 }).catch(function () {
@@ -1653,6 +1701,10 @@ return out;
 function loadASR() {
 if (asrPipe) return Promise.resolve(asrPipe);
 var gpu = hasWebGPU();
+dlLabel = '文字起こしモデル';
+dlPhase = 'asr';
+dlCrumbPct = 0;
+setCrumb('asr-download-start');
 var attempts = dedupeAttempts([
 { model: 'onnx-community/whisper-base', opts: { dtype: 'q8', device: gpu? 'webgpu': 'wasm'}},
 { model: 'onnx-community/whisper-base', opts: { dtype: 'q8', device: 'wasm'}},
@@ -1662,19 +1714,26 @@ setStepSub('model', gpu? '文字起こしモデルを読み込んでいます（
 return tryPipelines('automatic-speech-recognition', attempts).then(function (p) {
 asrPipe = p;
 asrModelName = p.__model || '';
+setCrumb('asr-loaded');
 return p;
 });
 }
 function loadLLM() {
 if (llmPipe) return Promise.resolve(llmPipe);
 var gpu = hasWebGPU();
+dlLabel = '要約モデル';
+dlPhase = 'llm';
+dlCrumbPct = 0;
+setCrumb('llm-download-start');
 var attempts = dedupeAttempts([
-{ model: 'onnx-community/Qwen2.5-0.5B-Instruct', opts: { dtype: 'q4', device: gpu? 'webgpu': 'wasm'}},
+{ model: 'onnx-community/Qwen2.5-0.5B-Instruct', opts: { dtype: 'q4f16', device: gpu? 'webgpu': 'wasm'}},
+{ model: 'onnx-community/Qwen2.5-0.5B-Instruct', opts: { dtype: 'q4f16', device: 'wasm'}},
 { model: 'onnx-community/Qwen2.5-0.5B-Instruct', opts: { dtype: 'q4', device: 'wasm'}},
 { model: 'onnx-community/Qwen2.5-0.5B-Instruct', opts: { dtype: 'q8', device: 'wasm'}}
 ]);
 return tryPipelines('text-generation', attempts).then(function (p) {
 llmPipe = p;
+setCrumb('llm-loaded');
 return p;
 });
 }
@@ -1892,13 +1951,14 @@ return transcribe(audioData);
 transcript = (text || '').trim();
 if (!transcript) throw new Error('音声から文字を読み取れませんでした。音量の大きい、はっきりした音声でお試しください。');
 setStep('asr', 'done');
+setCrumb('asr-run-done');
 releaseASR(); /* 要約モデルを読み込む前に、文字起こしモデルを解放してメモリを空ける */
 });
 }).then(function () {
 checkCancel();
 resetProgress();
 setStep('extract', 'active');
-setStepSub('extract', llmPipe? '': '要約モデルを読み込んでいます（初回は約800MB）');
+setStepSub('extract', llmPipe? '': '要約モデルを読み込んでいます（初回は約480MB）');
 setStatus('決まったこと・宿題を抜き出しています…');
 return extractStage(transcript);
 }).then(function (ext) {
@@ -1934,7 +1994,9 @@ decisions: res.ext.decisions,
 homework: res.ext.homework,
 transcript: transcript
 };
+setCrumb('llm-run-done');
 saveEntry(entry);
+clearCrumb(); /* 正常に完了したのでパンくずを消す */
 releaseLLM(); /* 次の処理に備えて要約モデルを解放する（次回はキャッシュから再読み込み） */
 showResult(entry, true);
 toast('まとめができました');
@@ -2085,6 +2147,7 @@ toast('このブラウザでは共有に対応していません');
 
 /* ---------------- 初期表示 ---------------- */
 renderHistory();
+showLastStageNote();
 </script>
 </body>
 </html>
