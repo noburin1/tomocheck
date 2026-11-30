@@ -1516,8 +1516,11 @@
 var T = null; /* Transformers.js モジュール */
 var W = null; /* WebLLM モジュール */
 var asrPipe = null; /* 文字起こしパイプライン */
-var llmEngine = null; /* 要約エンジン（WebLLM） */
-var llmLoading = null; /* 要約エンジン読み込み中の Promise（多重起動防止） */
+var llmEngine = null; /* 要約エンジン（WebLLM・読み込み完了が確認できたものだけを入れる） */
+var llmGen = 0; /* エンジンの世代番号（読み込み開始・解放のたびに進む） */
+var llmPoisonedGen = 0; /* この番号以下の世代は打ち切り済み（完成しても採用しない） */
+var llmInflight = null; /* 読み込み中の記録 { gen, engine, promise } */
+var llmQueue = Promise.resolve(); /* 読み込み処理の直列キュー（同時読み込み防止） */
 var asrModelName = '';
 var dlFiles = {}; /* ダウンロード進捗: file -> {loaded,total} */
 var lastDlProgressAt = 0; /* 最後にダウンロードが進んだ時刻（停滞検知用） */
@@ -1747,30 +1750,24 @@ throw err;
 });
 }
 
-/* 要約エンジン（WebLLM）の生成。
-   重みは小さい断片（シャード）に分かれて順にキャッシュへ入るので、
-   巨大な1ファイルを丸ごとメモリに載せる読み方にはならない。
-   initProgressCallback の進捗（0〜1）で進捗表示とパンくずを更新する。
-   ダウンロードが2分半まったく進まなければ、固まったものとして打ち切る。 */
-function createLLMEngine(webllm) {
-return new Promise(function (resolve, reject) {
-lastDlProgressAt = Date.now();
-var settled = false;
-var timer = setInterval(function () {
-if (Date.now() - lastDlProgressAt > 150000) {
-settled = true;
-clearInterval(timer);
-var e = new Error(
-'AIモデル本体のダウンロードが、途中で止まってしまいました。\n\n' +
-'・広告ブロックなどの拡張機能が止めていることがあります。このページではオフにして、「もう一度試す」を押してください。\n' +
-'・通信が不安定なときにも起きます。Wi-Fiにつないでお試しください。\n' +
-'ダウンロードは途中まで進んだ分が残るので、繰り返すと進むことがあります。');
-e.friendly = true;
-reject(e);
-}
-}, 5000);
-webllm.CreateMLCEngine(WEBLLM_MODEL_ID, {
-initProgressCallback: function (report) {
+/* 要約エンジン（WebLLM）の読み込みとライフサイクル管理。
+重みは小さい断片（シャード）に分かれて順にキャッシュへ入るので、
+巨大な1ファイルを丸ごとメモリに載せる読み方にはならない。
+initProgressCallback の進捗（0〜1）で進捗表示とパンくずを更新する。
+
+実機（iPhone 14 Pro Max / 2026-11-30）で踏んだ競合への対策：
+・読み込みは同時に1本だけにする。旧方式は、停滞ウォッチドッグが待つのを
+やめた後も裏で読み込みが走り続け、再試行で2本目が並走した。WebGPU
+デバイスを取り合って片方が失われると、WebLLM は読み込み中のエンジン
+自身を unload する（デバイス喪失ハンドラ）ため、読み込みが「成功」
+したのに中身が空／破棄済みのエンジンが chat() に渡り、
+「Model not loaded」「Object has already been disposed」になった。
+・ウォッチドッグは待つのをやめるだけにし、世代を毒入りとして記録する。
+毒入り・旧世代のエンジンが後から完成しても採用せず、その場で unload する。
+・エンジン実体は先に作って手元に持ち、打ち切り時は unload で止めにいく。
+・読み込み完了後でも、デバイス喪失でエンジンが裏側で unload されることが
+ある。chat() 側でも死活を確認し、その場合は捨てて読み込み直す。 */
+function llmProgressCallback(report) {
 lastDlProgressAt = Date.now();
 var p = (report && typeof report.progress === 'number') ? report.progress : 0;
 var pct = Math.min(100, Math.round(p * 100));
@@ -1782,18 +1779,68 @@ $('#progress-text').textContent = '要約モデルをダウンロード中： ' 
 if (pct >= t && dlCrumbPct < t) { dlCrumbPct = t; setCrumb('llm-download-' + t + '%'); }
 });
 }
-}, { context_window_size: 8192 }).then(function (eng) {
+function safeUnloadEngine(eng) {
+if (!eng) return;
+try { var p = eng.unload(); if (p && typeof p.catch === 'function') p.catch(function () {}); } catch (e) {}
+}
+/* 読み込みを1本開始して記録を返す。完成したエンジンは、世代が現行で
+毒入りでもない場合だけ llmEngine に採用する。それ以外は捨てる。 */
+function startLLMLoad(gen) {
+var rec = { gen: gen, engine: null, promise: null };
+llmInflight = rec;
+rec.promise = loadWebLLMLib().then(function (webllm) {
+if (gen <= llmPoisonedGen) throw new Error('__llm_superseded__');
+var eng = new webllm.MLCEngine({ initProgressCallback: llmProgressCallback });
+rec.engine = eng;
+return eng.reload(WEBLLM_MODEL_ID, { context_window_size: 8192 }).then(function () { return eng; });
+}).then(function (eng) {
+if (gen === llmGen && gen > llmPoisonedGen) {
+llmEngine = eng;
+setCrumb('llm-loaded');
+return eng;
+}
+safeUnloadEngine(eng);
+throw new Error('__llm_superseded__');
+});
+rec.promise.then(function () { if (llmInflight === rec) llmInflight = null; }, function () { if (llmInflight === rec) llmInflight = null; });
+return rec;
+}
+/* 停滞ウォッチドッグ付きで読み込み完了を待つ。進捗が2分半まったく
+進まなければ、その世代を見限る（毒入り＋可能なら unload で停止）。
+裏の読み込みの始末は startLLMLoad の世代チェックが必ず行う。 */
+function raceLLMWatchdog(rec, gen) {
+return new Promise(function (resolve, reject) {
+var settled = false;
+lastDlProgressAt = Date.now();
+var timer = setInterval(function () {
+if (Date.now() - lastDlProgressAt > 150000) {
+settled = true;
+clearInterval(timer);
+if (gen > llmPoisonedGen) llmPoisonedGen = gen;
+if (rec.engine) safeUnloadEngine(rec.engine);
+var e = new Error(
+'AIモデル本体のダウンロードが、途中で止まってしまいました。\n\n' +
+'・広告ブロックなどの拡張機能が止めていることがあります。このページではオフにして、「もう一度試す」を押してください。\n' +
+'・通信が不安定なときにも起きます。Wi-Fiにつないでお試しください。\n' +
+'ダウンロードは途中まで進んだ分が残るので、繰り返すと進むことがあります。');
+e.friendly = true;
+reject(e);
+}
+}, 5000);
+rec.promise.then(function (eng) {
 if (!settled) { settled = true; clearInterval(timer); resolve(eng); }
-else { llmEngine = eng; /* 打ち切り後に裏で完成した分は、次回用に保持する */ }
-}).catch(function (err) {
+}, function (err) {
 if (!settled) { settled = true; clearInterval(timer); reject(err); }
 });
 });
 }
-
+function enqueueLLM(fn) {
+var run = llmQueue.then(fn, fn);
+llmQueue = run.then(function () {}, function () {});
+return run;
+}
 function loadLLM() {
 if (llmEngine) return Promise.resolve(llmEngine);
-if (llmLoading) return llmLoading;
 if (!hasWebGPU()) {
 var gerr = new Error(
 'このスマホ・ブラウザでは、要約に使う仕組み（WebGPU）が動かないため、要約モデルを読み込めません。\n' +
@@ -1801,22 +1848,19 @@ var gerr = new Error(
 gerr.friendly = true;
 return Promise.reject(gerr);
 }
+return enqueueLLM(function () {
+if (llmEngine) return llmEngine;
+var prev = llmInflight ? llmInflight.promise.then(function () {}, function () {}) : Promise.resolve();
+return prev.then(function () {
+if (llmEngine) return llmEngine;
+var gen = ++llmGen;
 dlLabel = '要約モデル';
 dlPhase = 'llm';
 dlCrumbPct = 0;
 setCrumb('llm-download-start');
-llmLoading = loadWebLLMLib().then(function (webllm) {
-return createLLMEngine(webllm);
-}).then(function (eng) {
-llmEngine = eng;
-llmLoading = null;
-setCrumb('llm-loaded');
-return eng;
-}).catch(function (e) {
-llmLoading = null;
-throw e;
+return raceLLMWatchdog(startLLMLoad(gen), gen);
 });
-return llmLoading;
+});
 }
 
 /* メモリ節約： 使い終わったパイプラインを解放する（次回はキャッシュから再読み込み） */
@@ -1827,10 +1871,12 @@ asrPipe = null;
 asrModelName = '';
 }
 function releaseLLM() {
+llmGen++; /* 進行中の世代を無効化する（後から完成しても採用させない） */
+if (llmInflight) llmPoisonedGen = Math.max(llmPoisonedGen, llmInflight.gen);
 if (!llmEngine) return;
 var eng = llmEngine;
 llmEngine = null;
-try { var p = eng.unload(); if (p && typeof p.catch === 'function') p.catch(function () {}); } catch (e) {}
+safeUnloadEngine(eng);
 }
 
 function transcribe(audioData) {
@@ -1847,9 +1893,21 @@ return ((out && out.text) || '').trim();
 });
 }
 
-/* Qwen へのチャット生成（WebLLM）。返ってきた本文だけを取り出す */
-function chat(userText, maxTokens) {
-return loadLLM().then(function (engine) {
+/* Qwen へのチャット生成（WebLLM）。返ってきた本文だけを取り出す。
+エンジンは、読み込み完了後でも WebGPU デバイス喪失などで裏側で
+unload されていることがある。その場合のエラー
+（Model not loaded / already been disposed）が出たら、エンジンを
+捨てて読み込み直し、この呼び出しだけ1回やり直す。 */
+function isLLMDeadError(err) {
+var m = (err && err.message) || '';
+return /Model not loaded|already been disposed|device was lost/i.test(m);
+}
+function invalidateLLM(engine) {
+if (llmEngine === engine) llmEngine = null;
+llmGen++; /* その世代を二度と採用しない */
+safeUnloadEngine(engine);
+}
+function chatOnce(engine, userText, maxTokens) {
 var messages = [
 { role: 'system', content: 'あなたは会議や文章の要点を抜き出す日本語の要約アシスタントです。指示された形式だけを、簡潔に出力してください。文章に書かれていないことは推測で補わないでください。'},
 { role: 'user', content: userText}
@@ -1858,10 +1916,20 @@ return engine.chat.completions.create({
 messages: messages,
 max_tokens: maxTokens || 512,
 temperature: 0
-});
 }).then(function (reply) {
 var c = reply && reply.choices && reply.choices[0] && reply.choices[0].message && reply.choices[0].message.content;
 return String(c == null ? '' : c).trim();
+});
+}
+function chat(userText, maxTokens) {
+return loadLLM().then(function (engine) {
+return chatOnce(engine, userText, maxTokens).catch(function (err) {
+if (!isLLMDeadError(err)) throw err;
+invalidateLLM(engine);
+return loadLLM().then(function (fresh) {
+return chatOnce(fresh, userText, maxTokens);
+});
+});
 });
 }
 
