@@ -555,10 +555,10 @@
               <strong>初めて使うときだけ、AIモデルをダウンロードします</strong>
               <ul>
                 <li>文字起こしモデル：約80MB</li>
-                <li>要約モデル：約480MB</li>
+                <li>要約モデル：約290MB</li>
                 <li>写真の読み取りデータ：約16MB（「写真で取り込む」を使うときだけ）</li>
               </ul>
-              <p style="margin:8px 0 0;">合計 約560MB あるので、<b>Wi-Fiでの利用をおすすめします</b>。2回目以降はダウンロードしません（ブラウザの中に保存されます）。</p>
+              <p style="margin:8px 0 0;">合計 約370MB あるので、<b>Wi-Fiでの利用をおすすめします</b>。2回目以降はダウンロードしません（ブラウザの中に保存されます）。</p>
             </div>
             <p class="privacy-line">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
@@ -641,7 +641,7 @@
 
         <div class="assurance-sec">
           <h3>ダウンロードは、最初だけです</h3>
-          <p>最初に開いたときだけ、AIの部品（合計 約560MB）をダウンロードします。2回目からは通信なしで動きます。</p>
+          <p>最初に開いたときだけ、AIの部品（合計 約370MB）をダウンロードします。2回目からは通信なしで動きます。</p>
         </div>
       </section>
 
@@ -898,7 +898,8 @@
     /* ============================================================
        芯まとめ 試作品
        録音・文章 → 文字起こし(Whisper) → 3段要約(Qwen2.5-0.5B)
-       すべてブラウザ内（Transformers.js）で処理し、端末の外に出さない。
+       すべてブラウザ内で処理し、端末の外に出さない。
+       文字起こしは Transformers.js、要約は WebLLM（重みを小さい断片に分けて読み込む）。
        ============================================================ */
     /* AIライブラリの置き場所。1か所が遮断・停滞しても次を試せるよう複数用意する */
     var TF_URLS = [
@@ -906,6 +907,15 @@
       'https://unpkg.com/@huggingface/transformers@3.3.1/dist/transformers.min.js',
       'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.1/dist/transformers.min.js'
     ];
+    /* 要約ライブラリ（WebLLM）の置き場所とモデル。重みが多数の小さい断片（シャード）に
+       分かれているので、巨大な1ファイルを丸ごとメモリに載せずに済む */
+    var WEBLLM_URLS = [
+      'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm',
+      'https://unpkg.com/@mlc-ai/web-llm@0.2.89/+esm',
+      'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm'
+    ];
+    var WEBLLM_MODEL_ID = 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC';
+    var WEBLLM_MODEL_BYTES = 290 * 1024 * 1024; /* HF上の実測合計 約289.7MB（表示・進捗計算用） */
     var LS_KEY = 'shinmatome.history.v1';
 
     function $(s) { return document.querySelector(s); }
@@ -1501,11 +1511,13 @@
     }
 
 /* ============================================================
-モデル読み込み（Transformers.js / Whisper / Qwen2.5-0.5B）
+モデル読み込み（Whisper=Transformers.js / 要約Qwen=WebLLM）
 ============================================================ */
 var T = null; /* Transformers.js モジュール */
+var W = null; /* WebLLM モジュール */
 var asrPipe = null; /* 文字起こしパイプライン */
-var llmPipe = null; /* 要約パイプライン */
+var llmEngine = null; /* 要約エンジン（WebLLM） */
+var llmLoading = null; /* 要約エンジン読み込み中の Promise（多重起動防止） */
 var asrModelName = '';
 var dlFiles = {}; /* ダウンロード進捗: file -> {loaded,total} */
 var lastDlProgressAt = 0; /* 最後にダウンロードが進んだ時刻（停滞検知用） */
@@ -1718,24 +1730,93 @@ setCrumb('asr-loaded');
 return p;
 });
 }
+/* WebLLM ライブラリ本体の読み込み（Transformers.js と同じく複数候補＋制限時間つき） */
+function loadWebLLMLib() {
+if (W) return Promise.resolve(W);
+var chain = Promise.reject(new Error('__first__'));
+WEBLLM_URLS.forEach(function (url) {
+chain = chain.catch(function () { return importWithTimeout(url, 45000);});
+});
+return chain.then(function (mod) {
+W = mod;
+return W;
+}).catch(function () {
+var err = new Error(LIB_FAIL_MESSAGE);
+err.friendly = true;
+throw err;
+});
+}
+
+/* 要約エンジン（WebLLM）の生成。
+   重みは小さい断片（シャード）に分かれて順にキャッシュへ入るので、
+   巨大な1ファイルを丸ごとメモリに載せる読み方にはならない。
+   initProgressCallback の進捗（0〜1）で進捗表示とパンくずを更新する。
+   ダウンロードが2分半まったく進まなければ、固まったものとして打ち切る。 */
+function createLLMEngine(webllm) {
+return new Promise(function (resolve, reject) {
+lastDlProgressAt = Date.now();
+var settled = false;
+var timer = setInterval(function () {
+if (Date.now() - lastDlProgressAt > 150000) {
+settled = true;
+clearInterval(timer);
+var e = new Error(
+'AIモデル本体のダウンロードが、途中で止まってしまいました。\n\n' +
+'・広告ブロックなどの拡張機能が止めていることがあります。このページではオフにして、「もう一度試す」を押してください。\n' +
+'・通信が不安定なときにも起きます。Wi-Fiにつないでお試しください。\n' +
+'ダウンロードは途中まで進んだ分が残るので、繰り返すと進むことがあります。');
+e.friendly = true;
+reject(e);
+}
+}, 5000);
+webllm.CreateMLCEngine(WEBLLM_MODEL_ID, {
+initProgressCallback: function (report) {
+lastDlProgressAt = Date.now();
+var p = (report && typeof report.progress === 'number') ? report.progress : 0;
+var pct = Math.min(100, Math.round(p * 100));
+$('#progress-wrap').style.display = 'block';
+$('#progress-bar').style.width = pct + '%';
+$('#progress-text').textContent = '要約モデルをダウンロード中： ' + pct + '%（' + fmtMB(WEBLLM_MODEL_BYTES * p) + ' / ' + fmtMB(WEBLLM_MODEL_BYTES) + '）' +
+'（終わるまで画面を閉じないでください）';
+[25, 50, 75].forEach(function (t) {
+if (pct >= t && dlCrumbPct < t) { dlCrumbPct = t; setCrumb('llm-download-' + t + '%'); }
+});
+}
+}, { context_window_size: 8192 }).then(function (eng) {
+if (!settled) { settled = true; clearInterval(timer); resolve(eng); }
+else { llmEngine = eng; /* 打ち切り後に裏で完成した分は、次回用に保持する */ }
+}).catch(function (err) {
+if (!settled) { settled = true; clearInterval(timer); reject(err); }
+});
+});
+}
+
 function loadLLM() {
-if (llmPipe) return Promise.resolve(llmPipe);
-var gpu = hasWebGPU();
+if (llmEngine) return Promise.resolve(llmEngine);
+if (llmLoading) return llmLoading;
+if (!hasWebGPU()) {
+var gerr = new Error(
+'このスマホ・ブラウザでは、要約に使う仕組み（WebGPU）が動かないため、要約モデルを読み込めません。\n' +
+'対応したブラウザで開いてお試しください（iPhoneでは、最新のSafariで開くと動きます）。');
+gerr.friendly = true;
+return Promise.reject(gerr);
+}
 dlLabel = '要約モデル';
 dlPhase = 'llm';
 dlCrumbPct = 0;
 setCrumb('llm-download-start');
-var attempts = dedupeAttempts([
-{ model: 'onnx-community/Qwen2.5-0.5B-Instruct', opts: { dtype: 'q4f16', device: gpu? 'webgpu': 'wasm'}},
-{ model: 'onnx-community/Qwen2.5-0.5B-Instruct', opts: { dtype: 'q4f16', device: 'wasm'}},
-{ model: 'onnx-community/Qwen2.5-0.5B-Instruct', opts: { dtype: 'q4', device: 'wasm'}},
-{ model: 'onnx-community/Qwen2.5-0.5B-Instruct', opts: { dtype: 'q8', device: 'wasm'}}
-]);
-return tryPipelines('text-generation', attempts).then(function (p) {
-llmPipe = p;
+llmLoading = loadWebLLMLib().then(function (webllm) {
+return createLLMEngine(webllm);
+}).then(function (eng) {
+llmEngine = eng;
+llmLoading = null;
 setCrumb('llm-loaded');
-return p;
+return eng;
+}).catch(function (e) {
+llmLoading = null;
+throw e;
 });
+return llmLoading;
 }
 
 /* メモリ節約： 使い終わったパイプラインを解放する（次回はキャッシュから再読み込み） */
@@ -1746,9 +1827,10 @@ asrPipe = null;
 asrModelName = '';
 }
 function releaseLLM() {
-if (!llmPipe) return;
-try { if (llmPipe.dispose) llmPipe.dispose(); } catch (e) {}
-llmPipe = null;
+if (!llmEngine) return;
+var eng = llmEngine;
+llmEngine = null;
+try { var p = eng.unload(); if (p && typeof p.catch === 'function') p.catch(function () {}); } catch (e) {}
 }
 
 function transcribe(audioData) {
@@ -1765,22 +1847,21 @@ return ((out && out.text) || '').trim();
 });
 }
 
-/* Qwen へのチャット生成。返ってきた本文だけを取り出す */
+/* Qwen へのチャット生成（WebLLM）。返ってきた本文だけを取り出す */
 function chat(userText, maxTokens) {
-return loadLLM().then(function (pipe) {
+return loadLLM().then(function (engine) {
 var messages = [
 { role: 'system', content: 'あなたは会議や文章の要点を抜き出す日本語の要約アシスタントです。指示された形式だけを、簡潔に出力してください。文章に書かれていないことは推測で補わないでください。'},
 { role: 'user', content: userText}
 ];
-return pipe(messages, { max_new_tokens: maxTokens || 512, do_sample: false});
-}).then(function (out) {
-var gt = out && out[0] && out[0].generated_text;
-if (Array.isArray(gt)) {
-var last = gt[gt.length - 1];
-return ((last && last.content) || '').trim();
-}
-if (typeof gt === 'string') return gt.trim();
-return '';
+return engine.chat.completions.create({
+messages: messages,
+max_tokens: maxTokens || 512,
+temperature: 0
+});
+}).then(function (reply) {
+var c = reply && reply.choices && reply.choices[0] && reply.choices[0].message && reply.choices[0].message.content;
+return String(c == null ? '' : c).trim();
 });
 }
 
@@ -1958,7 +2039,7 @@ releaseASR(); /* 要約モデルを読み込む前に、文字起こしモデル
 checkCancel();
 resetProgress();
 setStep('extract', 'active');
-setStepSub('extract', llmPipe? '': '要約モデルを読み込んでいます（初回は約480MB）');
+setStepSub('extract', llmEngine? '': '要約モデルを読み込んでいます（初回は約290MB）');
 setStatus('決まったこと・宿題を抜き出しています…');
 return extractStage(transcript);
 }).then(function (ext) {
