@@ -1721,14 +1721,33 @@ return p;
 });
 }
 /* 要約モデル（Transformers.js / WASM）の読み込みと生成。
-2026-12-02 方針変更： 要約は WebLLM（WebGPU）で動かしていたが、実機
-（iPhone 14 Pro Max / iOS 27.2.1 の Safari）では、読み込み直後に GPU
-デバイスが失われ、WebLLM がモデルを自分で解放してしまうため
-（「Model not loaded」）、同じページ内での作り直しも GPU を再取得できず
-（「Unable to find a compatible GPU」）使えなかった。
-GPU を使わない WASM 実行に切り替える。速度は落ちるが、GPU を失う
-という失敗の仕組み自体が無い。モデルは同じ Qwen2.5-0.5B-Instruct。 */
-var LLM_MODEL_ID = 'onnx-community/Qwen2.5-0.5B-Instruct';
+2026-12-02 方針の履歴：
+- WebLLM（WebGPU）は実機で GPU デバイスを失い使えなかった。
+- Transformers.js + WASM で公式の単一ファイル（約490MB）を読みに行くと、
+  ダウンロード75%で Safari にページごと落とされた（大きな単一ファイルが壁）。
+2026-12-02 Pass 7（現在の方式）： Qwen2.5-0.5B-Instruct（q8）はそのままに、
+重みを約22MBずつの断片ファイル26個＋小さな本体ファイルへ作り替えたものを、
+このページと同じ GitHub Pages に置いて読み込む。断片化したモデルは
+元のモデルと計算結果が完全一致することを検証済み（2026-12-02）。
+読み込み先（remoteHost）は要約モデルの読み込み中だけ自前ホストへ切り替え、
+終わったら Hugging Face（文字起こし用）へ戻す。 */
+var LLM_MODEL_ID = 'qwen25-05b-q8';
+var LLM_HOST = 'https://noburin1.github.io/tomocheck/models/';
+var HF_HOST = 'https://huggingface.co/';
+var LLM_CHUNKS = ['chunk0.bin', 'chunk1.bin', 'chunk2.bin', 'chunk3.bin', 'chunk4.bin', 'chunk5.bin', 'chunk6.bin', 'chunk7.bin', 'chunk8.bin', 'chunk9.bin', 'chunk10.bin', 'chunk11.bin', 'chunk12.bin', 'chunk13.bin', 'chunk14.bin', 'chunk15.bin', 'chunk16.bin', 'chunk17.bin', 'chunk18.bin', 'chunk19.bin', 'chunk20.bin', 'chunk21.bin', 'chunk22.bin', 'chunk23.bin', 'chunk24.bin', 'chunk25.bin'];
+var LLM_FILE_SIZES = {
+'onnx/model_quantized.onnx': 1368927,
+'onnx/chunk0.bin': 22970368, 'onnx/chunk1.bin': 19267584, 'onnx/chunk2.bin': 21102592,
+'onnx/chunk3.bin': 19267584, 'onnx/chunk4.bin': 19267584, 'onnx/chunk5.bin': 21102592,
+'onnx/chunk6.bin': 19267584, 'onnx/chunk7.bin': 19267584, 'onnx/chunk8.bin': 21102592,
+'onnx/chunk9.bin': 19267584, 'onnx/chunk10.bin': 19267584, 'onnx/chunk11.bin': 21102592,
+'onnx/chunk12.bin': 19267584, 'onnx/chunk13.bin': 19267584, 'onnx/chunk14.bin': 21102592,
+'onnx/chunk15.bin': 19267584, 'onnx/chunk16.bin': 19267584, 'onnx/chunk17.bin': 21102592,
+'onnx/chunk18.bin': 13074432, 'onnx/chunk19.bin': 19447680, 'onnx/chunk20.bin': 19447680,
+'onnx/chunk21.bin': 19447680, 'onnx/chunk22.bin': 19447680, 'onnx/chunk23.bin': 19447680,
+'onnx/chunk24.bin': 19447680, 'onnx/chunk25.bin': 19448576,
+'tokenizer.json': 7031673, 'tokenizer_config.json': 7849, 'config.json': 678, 'generation_config.json': 242
+};
 var llmLoading = null; /* 読み込み中は、その Promise を全員で共有する */
 
 function loadLLM() {
@@ -1738,17 +1757,23 @@ dlLabel = '要約モデル';
 dlPhase = 'llm';
 dlCrumbPct = 0;
 setCrumb('llm-download-start');
+Object.keys(LLM_FILE_SIZES).forEach(function (f) {
+if (!dlFiles[f]) dlFiles[f] = { loaded: 0, total: LLM_FILE_SIZES[f] };
+});
 llmLoading = loadLib().then(function () {
+T.env.remoteHost = LLM_HOST;
+var extData = LLM_CHUNKS.map(function (c) { return { path: c, data: 'onnx/' + c }; });
 return tryPipelines('text-generation', [
-{ model: LLM_MODEL_ID, opts: { dtype: 'q8', device: 'wasm'}},
-{ model: LLM_MODEL_ID, opts: { dtype: 'q4f16', device: 'wasm'}}
+{ model: LLM_MODEL_ID, opts: { dtype: 'q8', device: 'wasm', session_options: { externalData: extData } } }
 ]);
 }).then(function (pipe) {
+T.env.remoteHost = HF_HOST;
 llmEngine = pipe;
 llmLoading = null;
 setCrumb('llm-loaded');
 return pipe;
 }, function (err) {
+if (T) T.env.remoteHost = HF_HOST;
 llmLoading = null;
 throw err;
 });
