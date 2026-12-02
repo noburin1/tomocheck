@@ -1792,7 +1792,7 @@ rec.promise = loadWebLLMLib().then(function (webllm) {
 if (gen <= llmPoisonedGen) throw new Error('__llm_superseded__');
 var eng = new webllm.MLCEngine({ initProgressCallback: llmProgressCallback });
 rec.engine = eng;
-return eng.reload(WEBLLM_MODEL_ID, { context_window_size: 8192 }).then(function () { return eng; });
+return eng.reload(WEBLLM_MODEL_ID, { context_window_size: 4096 }).then(function () { return eng; });
 }).then(function (eng) {
 if (gen === llmGen && gen > llmPoisonedGen) {
 llmEngine = eng;
@@ -1905,7 +1905,13 @@ return /Model not loaded|already been disposed|device was lost/i.test(m);
 function invalidateLLM(engine) {
 if (llmEngine === engine) llmEngine = null;
 llmGen++; /* その世代を二度と採用しない */
-safeUnloadEngine(engine);
+/* 解放が終わるまで待ってから返す（旧エンジンのGPUメモリが残ったまま
+新エンジンを作ると、iPhoneではメモリ圧で新しい方まで落ちるため） */
+if (!engine) return Promise.resolve();
+try {
+var p = engine.unload();
+return (p && typeof p.then === 'function') ? p.then(function () {}, function () {}) : Promise.resolve();
+} catch (e) { return Promise.resolve(); }
 }
 function chatOnce(engine, userText, maxTokens) {
 var messages = [
@@ -1925,9 +1931,11 @@ function chat(userText, maxTokens) {
 return loadLLM().then(function (engine) {
 return chatOnce(engine, userText, maxTokens).catch(function (err) {
 if (!isLLMDeadError(err)) throw err;
-invalidateLLM(engine);
+setCrumb('chat-dead-retry');
+return invalidateLLM(engine).then(function () {
 return loadLLM().then(function (fresh) {
 return chatOnce(fresh, userText, maxTokens);
+});
 });
 });
 });
@@ -1980,7 +1988,7 @@ decisions = String(raw || '').split(/\r?\n/)
 return { decisions: uniq(decisions), homework: uniq(homework)};
 }
 function extractStage(text) {
-var chunks = chunkText(text, 2200);
+var chunks = chunkText(text, 2000);
 var all = { decisions: [], homework: []};
 var chain = Promise.resolve();
 chunks.forEach(function (chunk, idx) {
@@ -2013,7 +2021,7 @@ var prompt =
 '決定事項の列挙ではなく、背景にある一番の悩みを書いてください。出力はその文だけにしてください。\n\n' +
 '\n' + (ext.decisions.map(function (d) { return '- ' + d;}).join('\n') || '- なし') + '\n' +
 '\n' + (ext.homework.map(function (h) { return '- ' + h;}).join('\n') || '- なし') + '\n\n' +
-'\n' + text.slice(0, 3000);
+'\n' + text.slice(0, 2600);
 return chat(prompt, 220).then(function (raw) { return cleanSentence(raw);});
 }
 function coreStage(text, ext, essence) {
@@ -2081,10 +2089,9 @@ $('#process-lead').textContent = isAudio
 var transcript = '';
 
 setStep('model', 'active');
-var modelReady = loadLib().then(function () {
-if (isAudio) return loadASR();
-return null;
-});
+var modelReady = isAudio
+? loadLib().then(function () { return loadASR(); })
+: Promise.resolve(null); /* 文章のときは文字起こしライブラリを読み込まない（メモリ節約） */
 
 modelReady.then(function () {
 checkCancel();
