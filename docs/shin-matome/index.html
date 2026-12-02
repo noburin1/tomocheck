@@ -555,10 +555,10 @@
               <strong>初めて使うときだけ、AIモデルをダウンロードします</strong>
               <ul>
                 <li>文字起こしモデル：約80MB</li>
-                <li>要約モデル：約290MB</li>
+                <li>要約モデル：約490MB</li>
                 <li>写真の読み取りデータ：約16MB（「写真で取り込む」を使うときだけ）</li>
               </ul>
-              <p style="margin:8px 0 0;">合計 約370MB あるので、<b>Wi-Fiでの利用をおすすめします</b>。2回目以降はダウンロードしません（ブラウザの中に保存されます）。</p>
+              <p style="margin:8px 0 0;">合計 約570MB あるので、<b>Wi-Fiでの利用をおすすめします</b>。2回目以降はダウンロードしません（ブラウザの中に保存されます）。</p>
             </div>
             <p class="privacy-line">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
@@ -641,7 +641,7 @@
 
         <div class="assurance-sec">
           <h3>ダウンロードは、最初だけです</h3>
-          <p>最初に開いたときだけ、AIの部品（合計 約370MB）をダウンロードします。2回目からは通信なしで動きます。</p>
+          <p>最初に開いたときだけ、AIの部品（合計 約570MB）をダウンロードします。2回目からは通信なしで動きます。</p>
         </div>
       </section>
 
@@ -899,7 +899,8 @@
        芯まとめ 試作品
        録音・文章 → 文字起こし(Whisper) → 3段要約(Qwen2.5-0.5B)
        すべてブラウザ内で処理し、端末の外に出さない。
-       文字起こしは Transformers.js、要約は WebLLM（重みを小さい断片に分けて読み込む）。
+       文字起こし・要約とも Transformers.js。要約は GPU を使わない WASM 実行
+       （WebLLM/WebGPU は iPhone Safari で GPU デバイス喪失のため不採用・2026-12-02）。
        ============================================================ */
     /* AIライブラリの置き場所。1か所が遮断・停滞しても次を試せるよう複数用意する */
     var TF_URLS = [
@@ -907,15 +908,6 @@
       'https://unpkg.com/@huggingface/transformers@3.3.1/dist/transformers.min.js',
       'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.1/dist/transformers.min.js'
     ];
-    /* 要約ライブラリ（WebLLM）の置き場所とモデル。重みが多数の小さい断片（シャード）に
-       分かれているので、巨大な1ファイルを丸ごとメモリに載せずに済む */
-    var WEBLLM_URLS = [
-      'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm',
-      'https://unpkg.com/@mlc-ai/web-llm@0.2.89/+esm',
-      'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm'
-    ];
-    var WEBLLM_MODEL_ID = 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC';
-    var WEBLLM_MODEL_BYTES = 290 * 1024 * 1024; /* HF上の実測合計 約289.7MB（表示・進捗計算用） */
     var LS_KEY = 'shinmatome.history.v1';
 
     function $(s) { return document.querySelector(s); }
@@ -1511,16 +1503,11 @@
     }
 
 /* ============================================================
-モデル読み込み（Whisper=Transformers.js / 要約Qwen=WebLLM）
+モデル読み込み（Whisper・要約Qwen とも Transformers.js）
 ============================================================ */
 var T = null; /* Transformers.js モジュール */
-var W = null; /* WebLLM モジュール */
 var asrPipe = null; /* 文字起こしパイプライン */
-var llmEngine = null; /* 要約エンジン（WebLLM・読み込み完了が確認できたものだけを入れる） */
-var llmGen = 0; /* エンジンの世代番号（読み込み開始・解放のたびに進む） */
-var llmPoisonedGen = 0; /* この番号以下の世代は打ち切り済み（完成しても採用しない） */
-var llmInflight = null; /* 読み込み中の記録 { gen, engine, promise } */
-var llmQueue = Promise.resolve(); /* 読み込み処理の直列キュー（同時読み込み防止） */
+var llmEngine = null; /* 要約パイプライン（読み込み完了したものだけを入れる） */
 var asrModelName = '';
 var dlFiles = {}; /* ダウンロード進捗: file -> {loaded,total} */
 var lastDlProgressAt = 0; /* 最後にダウンロードが進んだ時刻（停滞検知用） */
@@ -1733,210 +1720,70 @@ setCrumb('asr-loaded');
 return p;
 });
 }
-/* WebLLM ライブラリ本体の読み込み（Transformers.js と同じく複数候補＋制限時間つき） */
-function loadWebLLMLib() {
-if (W) return Promise.resolve(W);
-var chain = Promise.reject(new Error('__first__'));
-WEBLLM_URLS.forEach(function (url) {
-chain = chain.catch(function () { return importWithTimeout(url, 45000);});
-});
-return chain.then(function (mod) {
-W = mod;
-return W;
-}).catch(function () {
-var err = new Error(LIB_FAIL_MESSAGE);
-err.friendly = true;
-throw err;
-});
-}
+/* 要約モデル（Transformers.js / WASM）の読み込みと生成。
+2026-12-02 方針変更： 要約は WebLLM（WebGPU）で動かしていたが、実機
+（iPhone 14 Pro Max / iOS 27.2.1 の Safari）では、読み込み直後に GPU
+デバイスが失われ、WebLLM がモデルを自分で解放してしまうため
+（「Model not loaded」）、同じページ内での作り直しも GPU を再取得できず
+（「Unable to find a compatible GPU」）使えなかった。
+GPU を使わない WASM 実行に切り替える。速度は落ちるが、GPU を失う
+という失敗の仕組み自体が無い。モデルは同じ Qwen2.5-0.5B-Instruct。 */
+var LLM_MODEL_ID = 'onnx-community/Qwen2.5-0.5B-Instruct';
+var llmLoading = null; /* 読み込み中は、その Promise を全員で共有する */
 
-/* 要約エンジン（WebLLM）の読み込みとライフサイクル管理。
-重みは小さい断片（シャード）に分かれて順にキャッシュへ入るので、
-巨大な1ファイルを丸ごとメモリに載せる読み方にはならない。
-initProgressCallback の進捗（0〜1）で進捗表示とパンくずを更新する。
-
-実機（iPhone 14 Pro Max / 2026-11-30）で踏んだ競合への対策：
-・読み込みは同時に1本だけにする。旧方式は、停滞ウォッチドッグが待つのを
-やめた後も裏で読み込みが走り続け、再試行で2本目が並走した。WebGPU
-デバイスを取り合って片方が失われると、WebLLM は読み込み中のエンジン
-自身を unload する（デバイス喪失ハンドラ）ため、読み込みが「成功」
-したのに中身が空／破棄済みのエンジンが chat() に渡り、
-「Model not loaded」「Object has already been disposed」になった。
-・ウォッチドッグは待つのをやめるだけにし、世代を毒入りとして記録する。
-毒入り・旧世代のエンジンが後から完成しても採用せず、その場で unload する。
-・エンジン実体は先に作って手元に持ち、打ち切り時は unload で止めにいく。
-・読み込み完了後でも、デバイス喪失でエンジンが裏側で unload されることが
-ある。chat() 側でも死活を確認し、その場合は捨てて読み込み直す。 */
-function llmProgressCallback(report) {
-lastDlProgressAt = Date.now();
-var p = (report && typeof report.progress === 'number') ? report.progress : 0;
-var pct = Math.min(100, Math.round(p * 100));
-$('#progress-wrap').style.display = 'block';
-$('#progress-bar').style.width = pct + '%';
-$('#progress-text').textContent = '要約モデルをダウンロード中： ' + pct + '%（' + fmtMB(WEBLLM_MODEL_BYTES * p) + ' / ' + fmtMB(WEBLLM_MODEL_BYTES) + '）' +
-'（終わるまで画面を閉じないでください）';
-[25, 50, 75].forEach(function (t) {
-if (pct >= t && dlCrumbPct < t) { dlCrumbPct = t; setCrumb('llm-download-' + t + '%'); }
-});
-}
-function safeUnloadEngine(eng) {
-if (!eng) return;
-try { var p = eng.unload(); if (p && typeof p.catch === 'function') p.catch(function () {}); } catch (e) {}
-}
-/* 読み込みを1本開始して記録を返す。完成したエンジンは、世代が現行で
-毒入りでもない場合だけ llmEngine に採用する。それ以外は捨てる。 */
-function startLLMLoad(gen) {
-var rec = { gen: gen, engine: null, promise: null };
-llmInflight = rec;
-rec.promise = loadWebLLMLib().then(function (webllm) {
-if (gen <= llmPoisonedGen) throw new Error('__llm_superseded__');
-var eng = new webllm.MLCEngine({ initProgressCallback: llmProgressCallback });
-rec.engine = eng;
-return eng.reload(WEBLLM_MODEL_ID, { context_window_size: 4096 }).then(function () { return eng; });
-}).then(function (eng) {
-if (gen === llmGen && gen > llmPoisonedGen) {
-llmEngine = eng;
-setCrumb('llm-loaded');
-return eng;
-}
-safeUnloadEngine(eng);
-throw new Error('__llm_superseded__');
-});
-rec.promise.then(function () { if (llmInflight === rec) llmInflight = null; }, function () { if (llmInflight === rec) llmInflight = null; });
-return rec;
-}
-/* 停滞ウォッチドッグ付きで読み込み完了を待つ。進捗が2分半まったく
-進まなければ、その世代を見限る（毒入り＋可能なら unload で停止）。
-裏の読み込みの始末は startLLMLoad の世代チェックが必ず行う。 */
-function raceLLMWatchdog(rec, gen) {
-return new Promise(function (resolve, reject) {
-var settled = false;
-lastDlProgressAt = Date.now();
-var timer = setInterval(function () {
-if (Date.now() - lastDlProgressAt > 150000) {
-settled = true;
-clearInterval(timer);
-if (gen > llmPoisonedGen) llmPoisonedGen = gen;
-if (rec.engine) safeUnloadEngine(rec.engine);
-var e = new Error(
-'AIモデル本体のダウンロードが、途中で止まってしまいました。\n\n' +
-'・広告ブロックなどの拡張機能が止めていることがあります。このページではオフにして、「もう一度試す」を押してください。\n' +
-'・通信が不安定なときにも起きます。Wi-Fiにつないでお試しください。\n' +
-'ダウンロードは途中まで進んだ分が残るので、繰り返すと進むことがあります。');
-e.friendly = true;
-reject(e);
-}
-}, 5000);
-rec.promise.then(function (eng) {
-if (!settled) { settled = true; clearInterval(timer); resolve(eng); }
-}, function (err) {
-if (!settled) { settled = true; clearInterval(timer); reject(err); }
-});
-});
-}
-function enqueueLLM(fn) {
-var run = llmQueue.then(fn, fn);
-llmQueue = run.then(function () {}, function () {});
-return run;
-}
 function loadLLM() {
 if (llmEngine) return Promise.resolve(llmEngine);
-if (!hasWebGPU()) {
-var gerr = new Error(
-'このスマホ・ブラウザでは、要約に使う仕組み（WebGPU）が動かないため、要約モデルを読み込めません。\n' +
-'対応したブラウザで開いてお試しください（iPhoneでは、最新のSafariで開くと動きます）。');
-gerr.friendly = true;
-return Promise.reject(gerr);
-}
-return enqueueLLM(function () {
-if (llmEngine) return llmEngine;
-var prev = llmInflight ? llmInflight.promise.then(function () {}, function () {}) : Promise.resolve();
-return prev.then(function () {
-if (llmEngine) return llmEngine;
-var gen = ++llmGen;
+if (llmLoading) return llmLoading;
 dlLabel = '要約モデル';
 dlPhase = 'llm';
 dlCrumbPct = 0;
 setCrumb('llm-download-start');
-return raceLLMWatchdog(startLLMLoad(gen), gen);
+llmLoading = loadLib().then(function () {
+return tryPipelines('text-generation', [
+{ model: LLM_MODEL_ID, opts: { dtype: 'q8', device: 'wasm'}},
+{ model: LLM_MODEL_ID, opts: { dtype: 'q4f16', device: 'wasm'}}
+]);
+}).then(function (pipe) {
+llmEngine = pipe;
+llmLoading = null;
+setCrumb('llm-loaded');
+return pipe;
+}, function (err) {
+llmLoading = null;
+throw err;
 });
-});
+return llmLoading;
 }
 
-/* メモリ節約： 使い終わったパイプラインを解放する（次回はキャッシュから再読み込み） */
-function releaseASR() {
-if (!asrPipe) return;
-try { if (asrPipe.dispose) asrPipe.dispose(); } catch (e) {}
-asrPipe = null;
-asrModelName = '';
-}
+/* メモリ節約： 使い終わった要約モデルを解放する（次回はキャッシュから再読み込み） */
 function releaseLLM() {
-llmGen++; /* 進行中の世代を無効化する（後から完成しても採用させない） */
-if (llmInflight) llmPoisonedGen = Math.max(llmPoisonedGen, llmInflight.gen);
 if (!llmEngine) return;
-var eng = llmEngine;
+var pipe = llmEngine;
 llmEngine = null;
-safeUnloadEngine(eng);
+try { if (pipe.dispose) { var p = pipe.dispose(); if (p && typeof p.catch === 'function') p.catch(function () {}); } } catch (e) {}
 }
 
-function transcribe(audioData) {
-return loadASR().then(function (pipe) {
-return pipe(audioData, {
-language: 'japanese',
-task: 'transcribe',
-chunk_length_s: 30,
-stride_length_s: 5,
-return_timestamps: false
-});
-}).then(function (out) {
-return ((out && out.text) || '').trim();
-});
-}
-
-/* Qwen へのチャット生成（WebLLM）。返ってきた本文だけを取り出す。
-エンジンは、読み込み完了後でも WebGPU デバイス喪失などで裏側で
-unload されていることがある。その場合のエラー
-（Model not loaded / already been disposed）が出たら、エンジンを
-捨てて読み込み直し、この呼び出しだけ1回やり直す。 */
-function isLLMDeadError(err) {
-var m = (err && err.message) || '';
-return /Model not loaded|already been disposed|device was lost/i.test(m);
-}
-function invalidateLLM(engine) {
-if (llmEngine === engine) llmEngine = null;
-llmGen++; /* その世代を二度と採用しない */
-/* 解放が終わるまで待ってから返す（旧エンジンのGPUメモリが残ったまま
-新エンジンを作ると、iPhoneではメモリ圧で新しい方まで落ちるため） */
-if (!engine) return Promise.resolve();
-try {
-var p = engine.unload();
-return (p && typeof p.then === 'function') ? p.then(function () {}, function () {}) : Promise.resolve();
-} catch (e) { return Promise.resolve(); }
-}
-function chatOnce(engine, userText, maxTokens) {
+/* Qwen へのチャット生成（Transformers.js）。会話形式で渡し、返答本文だけを取り出す。 */
+function chat(userText, maxTokens) {
+return loadLLM().then(function (pipe) {
 var messages = [
 { role: 'system', content: 'あなたは会議や文章の要点を抜き出す日本語の要約アシスタントです。指示された形式だけを、簡潔に出力してください。文章に書かれていないことは推測で補わないでください。'},
 { role: 'user', content: userText}
 ];
-return engine.chat.completions.create({
-messages: messages,
-max_tokens: maxTokens || 512,
-temperature: 0
-}).then(function (reply) {
-var c = reply && reply.choices && reply.choices[0] && reply.choices[0].message && reply.choices[0].message.content;
-return String(c == null ? '' : c).trim();
-});
+return pipe(messages, {
+max_new_tokens: maxTokens || 512,
+do_sample: false
+}).then(function (out) {
+var gt = out && out[0] && out[0].generated_text;
+if (Array.isArray(gt)) {
+var last = gt[gt.length - 1];
+return String((last && last.content) || '').trim();
 }
-function chat(userText, maxTokens) {
-return loadLLM().then(function (engine) {
-return chatOnce(engine, userText, maxTokens).catch(function (err) {
-if (!isLLMDeadError(err)) throw err;
-setCrumb('chat-dead-retry');
-return invalidateLLM(engine).then(function () {
-return loadLLM().then(function (fresh) {
-return chatOnce(fresh, userText, maxTokens);
-});
-});
+var s = String(gt || '');
+var idx = s.lastIndexOf(userText);
+if (idx >= 0) s = s.slice(idx + userText.length);
+s = s.split('<|im_end|>')[0].split('<|endoftext|>')[0];
+return s.trim();
 });
 });
 }
@@ -2114,7 +1961,7 @@ releaseASR(); /* 要約モデルを読み込む前に、文字起こしモデル
 checkCancel();
 resetProgress();
 setStep('extract', 'active');
-setStepSub('extract', llmEngine? '': '要約モデルを読み込んでいます（初回は約290MB）');
+setStepSub('extract', llmEngine? '': '要約モデルを読み込んでいます（初回は約490MB）');
 setStatus('決まったこと・宿題を抜き出しています…');
 return extractStage(transcript);
 }).then(function (ext) {
