@@ -1558,7 +1558,10 @@ return (mb >= 100? Math.round(mb): Math.round(mb * 10) / 10) + 'MB';
 function progressCallback(info) {
 if (info) lastDlProgressAt = Date.now();
 if (!info || info.status!== 'progress' ||!info.file) return;
-dlFiles[info.file] = { loaded: info.loaded || 0, total: info.total || 0};
+var prevDl = dlFiles[info.file];
+var newLoaded = info.loaded || 0;
+if (prevDl && prevDl.loaded > newLoaded) newLoaded = prevDl.loaded;
+dlFiles[info.file] = { loaded: newLoaded, total: info.total || (prevDl && prevDl.total) || 0};
 var loaded = 0, total = 0;
 Object.keys(dlFiles).forEach(function (k) { loaded += dlFiles[k].loaded; total += dlFiles[k].total;});
 if (total > 0) {
@@ -1750,6 +1753,79 @@ var LLM_FILE_SIZES = {
 };
 var llmLoading = null; /* 読み込み中は、その Promise を全員で共有する */
 
+/* 事前ダウンロード（2026-12-02 Pass 8）:
+ライブラリ本体の読み込みはファイルを1つずつ直列に取り、途中の通信エラー
+1回で全体が失敗する（VAIO実測：50%で network error、再開なし）。
+そこで先に全ファイルを並列4本でブラウザのキャッシュ（transformers-cache）
+へ入れ、失敗したファイルだけ自動で取り直す。キャッシュのキーはライブラリが
+使うURLと同一なので、本体の読み込みはキャッシュから即座に済む。 */
+var prewarmBroken = false;
+function fetchFileWithRetry(url, file, size, tries) {
+return fetch(url).then(function (res) {
+if (!res.ok) throw new Error('network error (' + res.status + ')');
+var reader = res.body.getReader();
+var parts = [];
+var got = 0;
+function pump() {
+return reader.read().then(function (r) {
+if (r.done) return;
+parts.push(r.value);
+got += r.value.length;
+progressCallback({ status: 'progress', file: file, loaded: got, total: size });
+return pump();
+});
+}
+return pump().then(function () {
+var buf = new Uint8Array(got);
+var off = 0;
+parts.forEach(function (p) { buf.set(p, off); off += p.length; });
+return buf;
+});
+}).catch(function (e) {
+if (tries <= 1) throw e;
+return new Promise(function (res2) { setTimeout(res2, 1500); }).then(function () {
+return fetchFileWithRetry(url, file, size, tries - 1);
+});
+});
+}
+function prewarmLLM() {
+if (prewarmBroken || !('caches' in window)) return Promise.resolve();
+return caches.open('transformers-cache').then(function (cache) {
+var files = Object.keys(LLM_FILE_SIZES);
+var failed = 0;
+function worker() {
+var f = files.shift();
+if (!f) return Promise.resolve();
+var url = LLM_HOST + LLM_MODEL_ID + '/' + f;
+var size = LLM_FILE_SIZES[f];
+return cache.match(url).then(function (hit) {
+if (hit) { progressCallback({ status: 'progress', file: f, loaded: size, total: size }); return null; }
+return fetchFileWithRetry(url, f, size, 5).then(function (buf) {
+return cache.put(url, new Response(buf, { headers: { 'Content-Type': 'application/octet-stream' } })).catch(function () { prewarmBroken = true; });
+});
+}).then(worker, function () { failed++; return worker(); });
+}
+var ws = [];
+for (var i = 0; i < 4; i++) ws.push(worker());
+return Promise.all(ws).then(function () {
+if (failed > 0 && !prewarmBroken) throw new Error('network error (事前ダウンロードで ' + failed + ' ファイル失敗)');
+});
+}, function () { /* キャッシュが開けない環境では本体の通常読み込みに任せる */ });
+}
+
+function loadLLMOnce() {
+return loadLib().then(function () {
+T.env.remoteHost = LLM_HOST;
+T.env.remotePathTemplate = '{model}/';
+return prewarmLLM().then(function () {
+var extData = LLM_CHUNKS.map(function (c) { return { path: c, data: 'onnx/' + c }; });
+return tryPipelines('text-generation', [
+{ model: LLM_MODEL_ID, opts: { dtype: 'q8', device: 'wasm', session_options: { externalData: extData } } }
+]);
+});
+});
+}
+
 function loadLLM() {
 if (llmEngine) return Promise.resolve(llmEngine);
 if (llmLoading) return llmLoading;
@@ -1760,25 +1836,27 @@ setCrumb('llm-download-start');
 Object.keys(LLM_FILE_SIZES).forEach(function (f) {
 if (!dlFiles[f]) dlFiles[f] = { loaded: 0, total: LLM_FILE_SIZES[f] };
 });
-llmLoading = loadLib().then(function () {
-T.env.remoteHost = LLM_HOST;
-T.env.remotePathTemplate = '{model}/';
-var extData = LLM_CHUNKS.map(function (c) { return { path: c, data: 'onnx/' + c }; });
-return tryPipelines('text-generation', [
-{ model: LLM_MODEL_ID, opts: { dtype: 'q8', device: 'wasm', session_options: { externalData: extData } } }
-]);
-}).then(function (pipe) {
-T.env.remoteHost = HF_HOST;
-T.env.remotePathTemplate = '{model}/resolve/{revision}/';
+function restoreEnv() {
+if (T) { T.env.remoteHost = HF_HOST; T.env.remotePathTemplate = '{model}/resolve/{revision}/'; }
+}
+function attempt(n) {
+return loadLLMOnce().then(function (pipe) {
+restoreEnv();
 llmEngine = pipe;
 llmLoading = null;
 setCrumb('llm-loaded');
 return pipe;
 }, function (err) {
-if (T) { T.env.remoteHost = HF_HOST; T.env.remotePathTemplate = '{model}/resolve/{revision}/'; }
+restoreEnv();
+var msg = (err && err.message) || '';
+if (n < 3 && /network|fetch|locate|事前ダウンロード/i.test(msg)) {
+return new Promise(function (r) { setTimeout(r, 2000); }).then(function () { return attempt(n + 1); });
+}
 llmLoading = null;
 throw err;
 });
+}
+llmLoading = attempt(1);
 return llmLoading;
 }
 
