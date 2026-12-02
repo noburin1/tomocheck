@@ -1762,18 +1762,20 @@ if (!dlFiles[f]) dlFiles[f] = { loaded: 0, total: LLM_FILE_SIZES[f] };
 });
 llmLoading = loadLib().then(function () {
 T.env.remoteHost = LLM_HOST;
+T.env.remotePathTemplate = '{model}/';
 var extData = LLM_CHUNKS.map(function (c) { return { path: c, data: 'onnx/' + c }; });
 return tryPipelines('text-generation', [
 { model: LLM_MODEL_ID, opts: { dtype: 'q8', device: 'wasm', session_options: { externalData: extData } } }
 ]);
 }).then(function (pipe) {
 T.env.remoteHost = HF_HOST;
+T.env.remotePathTemplate = '{model}/resolve/{revision}/';
 llmEngine = pipe;
 llmLoading = null;
 setCrumb('llm-loaded');
 return pipe;
 }, function (err) {
-if (T) T.env.remoteHost = HF_HOST;
+if (T) { T.env.remoteHost = HF_HOST; T.env.remotePathTemplate = '{model}/resolve/{revision}/'; }
 llmLoading = null;
 throw err;
 });
