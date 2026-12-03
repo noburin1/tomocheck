@@ -1618,7 +1618,7 @@ Pass 11 テスト版の計測（実行基盤の高速化を測るためだけの
 本番との差分は、計測・WASMスレッド設定・要約モデルの読み込み試行順
 （WebGPU→WASM）のみ。要約の手順・指示文・検証ロジックは本番と同一。
 ============================================================ */
-var testMetrics = { prewarmSec: null, loadSec: null, device: '', segments: [], verifySec: null, essenceCoreSec: null };
+var testMetrics = { prewarmSec: null, loadSec: null, device: '', webgpuNote: '', segments: [], verifySec: null, essenceCoreSec: null };
 function testFmtSec(v, digits) {
 if (v == null || isNaN(v)) return '―';
 return v.toFixed(digits == null ? 1 : digits) + ' 秒';
@@ -1641,6 +1641,7 @@ var lines = [];
 lines.push('crossOriginIsolated: ' + (window.crossOriginIsolated ? 'true' : 'false'));
 lines.push('ハードウェア並列度: ' + (navigator.hardwareConcurrency || '不明') + ' / numThreads設定: ' + (testConfiguredThreads() == null ? '(未設定)' : testConfiguredThreads()) + ' / 実効スレッド: ' + testEffectiveThreads());
 lines.push('使用デバイス: ' + (testMetrics.device ? testMetrics.device : '(読み込み前)'));
+lines.push('WebGPU: ' + (testMetrics.webgpuNote ? testMetrics.webgpuNote : '(未確認)'));
 lines.push('事前ダウンロード（pre-warm）: ' + testFmtSec(testMetrics.prewarmSec));
 lines.push('モデル読み込み: ' + testFmtSec(testMetrics.loadSec));
 if (testMetrics.segments.length) {
@@ -1906,6 +1907,38 @@ if (failed > 0 && !prewarmBroken) throw new Error('network error (事前ダウ�
 }, function () { /* キャッシュが開けない環境では本体の通常読み込みに任せる */ });
 }
 
+/* Pass 11 テスト版（2026-12-03 修正）： WebGPU の事前確認。
+Transformers.js の createInferenceSession は、最初のセッション生成の
+Promise をモジュール内に保持し続け、二度とリセットしない。最初が
+WebGPU で失敗すると、後続のセッション生成はすべて「await その失敗」で
+同じ例外を受けて倒れる（VAIO 実測で確認、ライブラリ実ソースで特定）。
+tryPipelines の試行ごと catch は動くが、WASM 試行そのものが始まらない。
+対策は2段構え：
+1. WebGPU は requestAdapter() でアダプタが取れることを先に確かめた
+   場合だけ ORT に渡す（今回の VAIO の失敗は ORT に渡る前に止まる）。
+2. それでも WebGPU のセッション生成が失敗したら、同一ページ内では
+   回復できないため、1回だけページを読み直し、次回は WASM のみで試す
+   （sessionStorage の印で無限リロードを防ぐ。通信系の失敗は対象外で、
+   loadLLM 側の再試行に任せる）。 */
+function probeWebGPU() {
+if (!hasWebGPU()) return Promise.resolve({ ok: false, note: 'このブラウザには WebGPU がありません（navigator.gpu なし）→ WASM で読み込みます' });
+var req;
+try { req = navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }); }
+catch (e) { return Promise.resolve({ ok: false, note: 'WebGPU のアダプタ取得で例外（' + (e && e.message ? e.message : e) + '）→ WASM で読み込みます' }); }
+return Promise.resolve(req).then(function (adapter) {
+if (!adapter) return { ok: false, note: 'WebGPU のアダプタが取得できませんでした（requestAdapter が null）→ WebGPU は使わず WASM で読み込みます' };
+try {
+var w = T && T.env && T.env.backends && T.env.backends.onnx && T.env.backends.onnx.webgpu;
+if (w) w.adapter = adapter;
+} catch (e) {}
+var desc = '';
+try { if (adapter.info && (adapter.info.description || adapter.info.vendor)) desc = '（' + (adapter.info.description || adapter.info.vendor) + '）'; } catch (e) {}
+return { ok: true, note: 'アダプタ取得OK' + desc + ' → WebGPU で読み込みを試します' };
+}, function (e) {
+return { ok: false, note: 'WebGPU のアダプタ取得に失敗（' + (e && e.message ? e.message : e) + '）→ WASM で読み込みます' };
+});
+}
+
 function loadLLMOnce() {
 return loadLib().then(function () {
 T.env.remoteHost = LLM_HOST;
@@ -1915,16 +1948,42 @@ return prewarmLLM().then(function () {
 testMetrics.prewarmSec = (performance.now() - prewarmT0) / 1000;
 renderTestMetrics();
 var extData = LLM_CHUNKS.map(function (c) { return { path: c, data: 'onnx/' + c }; });
-/* Pass 11 テスト版： WebGPU を先に試し、失敗したら WASM に落ちる */
+return probeWebGPU().then(function (probe) {
+var skipWebGPU = false;
+try { skipWebGPU = !!sessionStorage.getItem('pass11-no-webgpu'); } catch (e) {}
+testMetrics.webgpuNote = skipWebGPU
+? '前回の試行で WebGPU のセッション生成に失敗したため、今回は WASM のみで読み込みます'
+: probe.note;
+renderTestMetrics();
 var attempts = [];
-if (hasWebGPU()) attempts.push({ model: LLM_MODEL_ID, opts: { dtype: 'q4f16', device: 'webgpu', session_options: { externalData: extData } } });
+if (probe.ok && !skipWebGPU) attempts.push({ model: LLM_MODEL_ID, opts: { dtype: 'q4f16', device: 'webgpu', session_options: { externalData: extData } } });
 attempts.push({ model: LLM_MODEL_ID, opts: { dtype: 'q4f16', device: 'wasm', session_options: { externalData: extData } } });
 var loadT0 = performance.now();
 return tryPipelines('text-generation', attempts).then(function (pipe) {
 testMetrics.loadSec = (performance.now() - loadT0) / 1000;
 testMetrics.device = pipe.__device || '';
+if (attempts.length > 1 && testMetrics.device === 'wasm') {
+testMetrics.webgpuNote = probe.note + ' → WebGPU では読み込めず、WASM で読み込みました';
+}
+if (attempts.length > 1 && testMetrics.device === 'webgpu') {
+testMetrics.webgpuNote = probe.note + ' → WebGPU で読み込み成功';
+}
+try { sessionStorage.removeItem('pass11-no-webgpu'); } catch (e) {}
 renderTestMetrics();
 return pipe;
+}, function (err) {
+var msg = (err && err.message) || '';
+var networkish = /network|fetch|locate|事前ダウンロード/i.test(msg);
+if (attempts.length > 1 && !skipWebGPU && !networkish) {
+try { sessionStorage.setItem('pass11-no-webgpu', '1'); } catch (e) {}
+testMetrics.webgpuNote = 'WebGPU のセッション生成で失敗しました。ページを読み直して WASM のみで再試行します';
+renderTestMetrics();
+setStatus('WebGPUで読み込めなかったため、ページを読み直して、もう一度読み込みます…');
+setTimeout(function () { location.reload(); }, 300);
+return new Promise(function () {});
+}
+throw err;
+});
 });
 });
 });
@@ -2462,7 +2521,7 @@ var isAudio = source.type === 'audio';
 showView('process');
 resetSteps(isAudio);
 startElapsed();
-testMetrics = { prewarmSec: null, loadSec: null, device: '', segments: [], verifySec: null, essenceCoreSec: null };
+testMetrics = { prewarmSec: null, loadSec: null, device: '', webgpuNote: '', segments: [], verifySec: null, essenceCoreSec: null };
 renderTestMetrics();
 $('#process-lead').textContent = isAudio
 ? '録音の長さによっては、しばらく時間がかかります。'
