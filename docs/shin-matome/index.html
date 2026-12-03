@@ -555,10 +555,10 @@
               <strong>初めて使うときだけ、AIモデルをダウンロードします</strong>
               <ul>
                 <li>文字起こしモデル：約80MB</li>
-                <li>要約モデル：約490MB</li>
+                <li>要約モデル：約1.2GB</li>
                 <li>写真の読み取りデータ：約16MB（「写真で取り込む」を使うときだけ）</li>
               </ul>
-              <p style="margin:8px 0 0;">合計 約570MB あるので、<b>Wi-Fiでの利用をおすすめします</b>。2回目以降はダウンロードしません（ブラウザの中に保存されます）。</p>
+              <p style="margin:8px 0 0;">合計 約1.3GB あるので、<b>Wi-Fiでの利用をおすすめします</b>。2回目以降はダウンロードしません（ブラウザの中に保存されます）。</p>
             </div>
             <p class="privacy-line">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
@@ -641,7 +641,7 @@
 
         <div class="assurance-sec">
           <h3>ダウンロードは、最初だけです</h3>
-          <p>最初に開いたときだけ、AIの部品（合計 約570MB）をダウンロードします。2回目からは通信なしで動きます。</p>
+          <p>最初に開いたときだけ、AIの部品（合計 約1.3GB）をダウンロードします。2回目からは通信なしで動きます。</p>
         </div>
       </section>
 
@@ -897,7 +897,7 @@
     'use strict';
     /* ============================================================
        芯まとめ 試作品
-       録音・文章 → 文字起こし(Whisper) → 3段要約(Qwen2.5-0.5B)
+       録音・文章 → 文字起こし(Whisper) → 3段要約(Qwen2.5-1.5B)
        すべてブラウザ内で処理し、端末の外に出さない。
        文字起こし・要約とも Transformers.js。要約は GPU を使わない WASM 実行
        （WebLLM/WebGPU は iPhone Safari で GPU デバイス喪失のため不採用・2026-12-02）。
@@ -1728,28 +1728,42 @@ return p;
 - WebLLM（WebGPU）は実機で GPU デバイスを失い使えなかった。
 - Transformers.js + WASM で公式の単一ファイル（約490MB）を読みに行くと、
   ダウンロード75%で Safari にページごと落とされた（大きな単一ファイルが壁）。
-2026-12-02 Pass 7（現在の方式）： Qwen2.5-0.5B-Instruct（q8）はそのままに、
-重みを約22MBずつの断片ファイル26個＋小さな本体ファイルへ作り替えたものを、
-このページと同じ GitHub Pages に置いて読み込む。断片化したモデルは
-元のモデルと計算結果が完全一致することを検証済み（2026-12-02）。
+2026-12-02 Pass 7〜8： Qwen2.5-0.5B-Instruct（q8）を約22MBずつの断片26個に
+作り替えて自前ホストから読み込む方式を確立（読み込みは実ブラウザで完走）。
+ただし 0.5B は出力品質が不合格（繰り返しループ）だったため引退。
+2026-12-03 Pass 9（現在の方式）： Qwen2.5-1.5B-Instruct（q4f16、約1.2GB）を
+同じ手法で断片61個＋小さな本体ファイルへ作り替え、自前ホストに置く。
+断片化したモデルは元のモデルと計算結果が完全一致することを検証済み。
 読み込み先（remoteHost）は要約モデルの読み込み中だけ自前ホストへ切り替え、
 終わったら Hugging Face（文字起こし用）へ戻す。 */
-var LLM_MODEL_ID = 'qwen25-05b-q8';
+var LLM_MODEL_ID = 'qwen25-15b-q4f16';
 var LLM_HOST = 'https://noburin1.github.io/tomocheck/models/';
 var HF_HOST = 'https://huggingface.co/';
-var LLM_CHUNKS = ['chunk0.bin', 'chunk1.bin', 'chunk2.bin', 'chunk3.bin', 'chunk4.bin', 'chunk5.bin', 'chunk6.bin', 'chunk7.bin', 'chunk8.bin', 'chunk9.bin', 'chunk10.bin', 'chunk11.bin', 'chunk12.bin', 'chunk13.bin', 'chunk14.bin', 'chunk15.bin', 'chunk16.bin', 'chunk17.bin', 'chunk18.bin', 'chunk19.bin', 'chunk20.bin', 'chunk21.bin', 'chunk22.bin', 'chunk23.bin', 'chunk24.bin', 'chunk25.bin'];
+var LLM_CHUNKS = ['chunk0.bin', 'chunk1.bin', 'chunk2.bin', 'chunk3.bin', 'chunk4.bin', 'chunk5.bin', 'chunk6.bin', 'chunk7.bin', 'chunk8.bin', 'chunk9.bin', 'chunk10.bin', 'chunk11.bin', 'chunk12.bin', 'chunk13.bin', 'chunk14.bin', 'chunk15.bin', 'chunk16.bin', 'chunk17.bin', 'chunk18.bin', 'chunk19.bin', 'chunk20.bin', 'chunk21.bin', 'chunk22.bin', 'chunk23.bin', 'chunk24.bin', 'chunk25.bin', 'chunk26.bin', 'chunk27.bin', 'chunk28.bin', 'chunk29.bin', 'chunk30.bin', 'chunk31.bin', 'chunk32.bin', 'chunk33.bin', 'chunk34.bin', 'chunk35.bin', 'chunk36.bin', 'chunk37.bin', 'chunk38.bin', 'chunk39.bin', 'chunk40.bin', 'chunk41.bin', 'chunk42.bin', 'chunk43.bin', 'chunk44.bin', 'chunk45.bin', 'chunk46.bin', 'chunk47.bin', 'chunk48.bin', 'chunk49.bin', 'chunk50.bin', 'chunk51.bin', 'chunk52.bin', 'chunk53.bin', 'chunk54.bin', 'chunk55.bin', 'chunk56.bin', 'chunk57.bin', 'chunk58.bin', 'chunk59.bin', 'chunk60.bin'];
 var LLM_FILE_SIZES = {
-'onnx/model_quantized.onnx': 1368927,
-'onnx/chunk0.bin': 22970368, 'onnx/chunk1.bin': 19267584, 'onnx/chunk2.bin': 21102592,
-'onnx/chunk3.bin': 19267584, 'onnx/chunk4.bin': 19267584, 'onnx/chunk5.bin': 21102592,
-'onnx/chunk6.bin': 19267584, 'onnx/chunk7.bin': 19267584, 'onnx/chunk8.bin': 21102592,
-'onnx/chunk9.bin': 19267584, 'onnx/chunk10.bin': 19267584, 'onnx/chunk11.bin': 21102592,
-'onnx/chunk12.bin': 19267584, 'onnx/chunk13.bin': 19267584, 'onnx/chunk14.bin': 21102592,
-'onnx/chunk15.bin': 19267584, 'onnx/chunk16.bin': 19267584, 'onnx/chunk17.bin': 21102592,
-'onnx/chunk18.bin': 13074432, 'onnx/chunk19.bin': 19447680, 'onnx/chunk20.bin': 19447680,
-'onnx/chunk21.bin': 19447680, 'onnx/chunk22.bin': 19447680, 'onnx/chunk23.bin': 19447680,
-'onnx/chunk24.bin': 19447680, 'onnx/chunk25.bin': 19448576,
-'tokenizer.json': 7031673, 'tokenizer_config.json': 7849, 'config.json': 678, 'generation_config.json': 242
+'onnx/model_q4f16.onnx': 2768077, 'onnx/chunk0.bin': 19824640, 'onnx/chunk1.bin': 22364160,
+'onnx/chunk2.bin': 19390464, 'onnx/chunk3.bin': 18530304, 'onnx/chunk4.bin': 18530304,
+'onnx/chunk5.bin': 22364160, 'onnx/chunk6.bin': 19390464, 'onnx/chunk7.bin': 18530304,
+'onnx/chunk8.bin': 18530304, 'onnx/chunk9.bin': 22364160, 'onnx/chunk10.bin': 19390464,
+'onnx/chunk11.bin': 18530304, 'onnx/chunk12.bin': 18530304, 'onnx/chunk13.bin': 22364160,
+'onnx/chunk14.bin': 19390464, 'onnx/chunk15.bin': 18530304, 'onnx/chunk16.bin': 18530304,
+'onnx/chunk17.bin': 22364160, 'onnx/chunk18.bin': 19390464, 'onnx/chunk19.bin': 18530304,
+'onnx/chunk20.bin': 18530304, 'onnx/chunk21.bin': 22364160, 'onnx/chunk22.bin': 19390464,
+'onnx/chunk23.bin': 18530304, 'onnx/chunk24.bin': 18530304, 'onnx/chunk25.bin': 22364160,
+'onnx/chunk26.bin': 19390464, 'onnx/chunk27.bin': 18530304, 'onnx/chunk28.bin': 18530304,
+'onnx/chunk29.bin': 22364160, 'onnx/chunk30.bin': 19390464, 'onnx/chunk31.bin': 18530304,
+'onnx/chunk32.bin': 18530304, 'onnx/chunk33.bin': 22364160, 'onnx/chunk34.bin': 19390464,
+'onnx/chunk35.bin': 18530304, 'onnx/chunk36.bin': 18530304, 'onnx/chunk37.bin': 22364160,
+'onnx/chunk38.bin': 21150720, 'onnx/chunk39.bin': 20293632, 'onnx/chunk40.bin': 20293632,
+'onnx/chunk41.bin': 20293632, 'onnx/chunk42.bin': 20293632, 'onnx/chunk43.bin': 20293632,
+'onnx/chunk44.bin': 20293632, 'onnx/chunk45.bin': 20293632, 'onnx/chunk46.bin': 20293632,
+'onnx/chunk47.bin': 20293632, 'onnx/chunk48.bin': 20293632, 'onnx/chunk49.bin': 20290560,
+'onnx/chunk50.bin': 20293632, 'onnx/chunk51.bin': 20293632, 'onnx/chunk52.bin': 20293632,
+'onnx/chunk53.bin': 20293632, 'onnx/chunk54.bin': 20293632, 'onnx/chunk55.bin': 20293632,
+'onnx/chunk56.bin': 20293632, 'onnx/chunk57.bin': 20293632, 'onnx/chunk58.bin': 20293632,
+'onnx/chunk59.bin': 20293632, 'onnx/chunk60.bin': 20293632, 'config.json': 809,
+'tokenizer.json': 7031673, 'tokenizer_config.json': 7849, 'generation_config.json': 242,
+'special_tokens_map.json': 613
 };
 var llmLoading = null; /* 読み込み中は、その Promise を全員で共有する */
 
@@ -1820,7 +1834,7 @@ T.env.remotePathTemplate = '{model}/';
 return prewarmLLM().then(function () {
 var extData = LLM_CHUNKS.map(function (c) { return { path: c, data: 'onnx/' + c }; });
 return tryPipelines('text-generation', [
-{ model: LLM_MODEL_ID, opts: { dtype: 'q8', device: 'wasm', session_options: { externalData: extData } } }
+{ model: LLM_MODEL_ID, opts: { dtype: 'q4f16', device: 'wasm', session_options: { externalData: extData } } }
 ]);
 });
 });
@@ -1915,55 +1929,361 @@ var seen = {}, out = [];
 arr.forEach(function (s) { var k = s.replace(/\s/g, ''); if (!seen[k]) { seen[k] = 1; out.push(s);}});
 return out;
 }
-function parseExtraction(raw) {
-var decisions = [], homework = [], mode = null;
-String(raw || '').split(/\r?\n/).forEach(function (line) {
-var t = line.trim();
-if (!t) return;
-var bullet = t.match(/^[-・●*]\s*(.+)$/) || t.match(/^\d{1,2}[.、）)]\s*(.+)$/);
-if (!bullet && /決まったこと/.test(t) && t.length <= 24) { mode = 'd'; return;}
-if (!bullet && /宿題/.test(t) && t.length <= 24) { mode = 'h'; return;}
-if (bullet && mode) {
-var item = bullet[1].trim();
-if (item && item!== 'なし' && item!== '（なし）') {
-(mode === 'd'? decisions: homework).push(item);
-}
-}
-});
-if (!decisions.length &&!homework.length) {
-/* 形式通りでなかった場合の保険：行をそのまま決まったこと扱いにする */
-decisions = String(raw || '').split(/\r?\n/)
-.map(function (l) { return l.trim().replace(/^[-・●*]\s*/, '');})
-.filter(function (l) { return l &&!/決まったこと|宿題/.test(l);})
-.slice(0, 10);
-}
-return { decisions: uniq(decisions), homework: uniq(homework)};
-}
-function extractStage(text) {
-var chunks = chunkText(text, 2000);
-var all = { decisions: [], homework: []};
-var chain = Promise.resolve();
-chunks.forEach(function (chunk, idx) {
-chain = chain.then(function () {
-checkCancel();
-if (chunks.length > 1) setStatus('抜き出し中…（' + (idx + 1) + ' / ' + chunks.length + '）');
-var prompt =
+/* ============================================================
+段階1（2026-12-03 Pass 9）： 発言単位の細分化 → 締めた指示で抜き出し → 決定的検証
+- 文章を発言（話者ブロック）単位に割り、約230字ごとに区切って抜き出す。
+  区切りをまたぐ依頼・引き受けも、検証段が全文側の根拠で期限を補う。
+- 検証段（原文との機械的な照合）： 担当者が原文に無い項目、金額だけの項目、
+  話題（〜について）の項目、担当者と結び付かない項目は落とす。
+  期限は担当者の発言範囲にある表現とだけ結び付け、合わなければ直すか
+  「要確認」を付ける。決まったこと欄に紛れた個人の引き受けは宿題へ移す。
+  この照合の考え方はローカル検証台（Python）でサンプル文の正解と
+  全項目一致するまで調整したものと同一である。
+============================================================ */
+var DEADLINE_RE = /\d{1,2}月\d{1,2}日|\d{1,2}月末|今月末|来月末|今週末|来週末|来週の[月火水木金土日]曜日|今週の[月火水木金土日]曜日|月末|週末|\d{1,2}日|[月火水木金土日]曜日/;
+var DEADLINE_RE_G = new RegExp(DEADLINE_RE.source, 'g');
+var SPEAKER_RE = /(^|[。\n])\s*([^\s：:、。，．]{1,10})：/;
+var AMOUNT_RE = /\d+万円|\d+円|\d+月\d+日|\d+日|\d+月|\d+/g;
+var LABEL_WORDS = ['担当', '期限', '作業', '内容', '担当者', '日時', '日付'];
+var NON_ASSIGNEE = ['司会', '全員'];
+var EXTRACT_HEAD =
 '次の文章は会議・会話の文字起こし、または本・メモの文章です。そこから「決まったこと」と「宿題」を漏れなく抜き出してください。\n\n' +
 '必ずこの形式だけを出力してください。説明や前置きは不要です。\n' +
 '決まったこと:\n- （決まった内容）\n' +
 '宿題:\n- （誰が）／（何を）／（いつまで）\n\n' +
 '決まったことが無ければ「決まったこと:」の下に「- なし」と書いてください。宿題も同じです。' +
 '宿題の担当者が文章に無ければ「担当未定」、期限が無ければ「期限未定」と書いてください。\n\n' +
-'\n' + chunk;
+'\n';
+var EXTRACT_NOTES =
+'\n注意:\n' +
+'- 期限や日時が本文にある場合は、必ずそのまま含めること。\n' +
+'- 宿題は、本文に出てくる担当者全員分を、漏らさず書くこと。\n' +
+'- 宿題が複数あるときは、担当者ごとに1行ずつ分けて書くこと。\n' +
+'- 「決まったこと」には決定した事実だけを書くこと。誰かがやる作業は「宿題」に入れること。\n' +
+'- 「決まったこと」は疑問文ではなく、決まった内容をそのまま書くこと。\n' +
+'- 文章に書かれていないことを作らないこと。宿題が無ければ「- なし」と書くこと。';
+function splitSentences(text) {
+return String(text || '').split(/(?<=。)/).map(function (s) { return s.trim(); }).filter(function (s) { return s; });
+}
+function splitTurns(text) {
+var turns = [];
+String(text || '').split('\n').forEach(function (line0) {
+var line = line0.trim();
+if (!line) return;
+var marks = [];
+var re = new RegExp(SPEAKER_RE.source, 'g');
+var m;
+while ((m = re.exec(line)) !== null) {
+marks.push({ start: m.index, g1: m[1], name: m[2], nameStart: m.index + m[1].length });
+}
+if (!marks.length) { turns.push({ speaker: null, text: line }); return; }
+var first = marks[0];
+var preEnd = first.start + (first.g1 === '。' ? 1 : 0);
+var pre = line.slice(0, preEnd).trim();
+if (pre) turns.push({ speaker: null, text: pre });
+marks.forEach(function (mk, i) {
+var end;
+if (i + 1 < marks.length) {
+var nm = marks[i + 1];
+end = nm.start + (nm.g1 === '。' ? 1 : 0);
+} else end = line.length;
+var t = line.slice(mk.nameStart, end).trim();
+if (t) turns.push({ speaker: mk.name, text: t });
+});
+});
+return turns;
+}
+function splitSegments(text, maxChars) {
+var segs = [], cur = '';
+splitTurns(text).forEach(function (t) {
+if (cur && cur.length + t.text.length > maxChars) { segs.push(cur); cur = t.text; }
+else cur += t.text;
+});
+if (cur) segs.push(cur);
+return segs;
+}
+function coreName(who) {
+return String(who || '').trim().replace(/(さん|氏|様|先生)$/, '');
+}
+function findDeadlines(text) {
+var out = [];
+var re = new RegExp(DEADLINE_RE.source, 'g');
+var m;
+while ((m = re.exec(String(text || ''))) !== null) {
+if (out.indexOf(m[0]) < 0) out.push(m[0]);
+}
+return out;
+}
+function stripDeadline(text) {
+var s = String(text || '');
+var m = DEADLINE_RE.exec(s);
+if (!m) return { text: s, when: null };
+var rest = s.slice(m.index + m[0].length).replace(/^(までに|まで|に)/, '');
+var out = (s.slice(0, m.index) + rest).trim();
+out = out.replace(/、\s*。/g, '。').replace(/。$/, '');
+return { text: out, when: m[0] };
+}
+function evidenceText(seg, core) {
+if (!core) return seg;
+var parts = [];
+splitTurns(seg).forEach(function (t) {
+if (t.speaker && coreName(t.speaker) === core) parts.push(t.text);
+});
+splitSentences(seg).forEach(function (s) {
+if (s.indexOf(core) >= 0 && parts.indexOf(s) < 0) parts.push(s);
+});
+return parts.length ? parts.join('\n') : '';
+}
+function ngramsOf(s) {
+var arr = Array.from(String(s || '').replace(/[\s、。・「」『』（）]/g, ''));
+var n = Math.min(3, arr.length);
+var set = {};
+if (n <= 0) return set;
+for (var i = 0; i + n <= arr.length; i++) set[arr.slice(i, i + n).join('')] = 1;
+return set;
+}
+function containment(part, whole) {
+var g = ngramsOf(part);
+var keys = Object.keys(g);
+if (!keys.length) return 1.0;
+var w = ngramsOf(whole);
+var hit = 0;
+keys.forEach(function (k) { if (w[k]) hit++; });
+return hit / keys.length;
+}
+function amountOnly(what) {
+var rest = String(what || '').replace(AMOUNT_RE, '').replace(/(以上|以下|くらい|程|ほど|程度)/g, '');
+return rest.replace(/[、。 ]/g, '').length < 2;
+}
+function parseHomeworkLine(line) {
+if (line.indexOf('／') >= 0 || line.indexOf('/') >= 0) {
+var parts = line.split(/[／/]/).map(function (s) { return s.trim(); }).filter(function (s) { return s; });
+if (parts.length >= 2) {
+var when = parts.length >= 3 ? parts[2] : '期限未定';
+when = when.replace(/まで$/, '');
+return { who: parts[0], what: parts[1], when: when };
+}
+}
+var m = line.match(/^(.{1,12}?)[：:]\s*(.+)$/);
+if (m && m[1].indexOf('決まったこと') < 0 && m[1].indexOf('宿題') < 0) {
+var sd = stripDeadline(m[2].trim());
+return { who: m[1].trim(), what: sd.text, when: sd.when || '期限未定' };
+}
+var sd2 = stripDeadline(line);
+return { who: '担当未定', what: sd2.text, when: sd2.when || '期限未定' };
+}
+function isBareName(s) {
+return s.length <= 7 && !/。$/.test(s) && s.indexOf('／') < 0 && s.indexOf('/') < 0;
+}
+function parseExtractionItems(raw) {
+var decisions = [], hwLines = [], mode = null;
+String(raw || '').split(/\r?\n/).forEach(function (line) {
+var t = line.trim();
+if (!t) return;
+var b = t.match(/^[-・●*]\s*(.+)$/) || t.match(/^\d{1,2}[.、）)]\s*(.+)$/);
+if (!b && t.indexOf('決まったこと') >= 0 && t.length <= 24) { mode = 'd'; return; }
+if (!b && t.indexOf('宿題') >= 0 && t.length <= 24) { mode = 'h'; return; }
+if (b && mode) {
+var item = b[1].trim().replace(/^-\s*/, '');
+if (item && item !== 'なし' && item !== '（なし）') {
+if (mode === 'd') decisions.push(item); else hwLines.push(item);
+}
+}
+});
+var merged = [];
+var i = 0;
+while (i < hwLines.length) {
+var cur = hwLines[i];
+if (isBareName(cur) && i + 1 < hwLines.length) {
+var nxt = hwLines[i + 1];
+if (nxt.length <= 20 && !/。$/.test(nxt) && nxt.indexOf('／') < 0) {
+var combo = cur + '／' + nxt;
+var used = 2;
+if (i + 2 < hwLines.length) {
+var third = hwLines[i + 2];
+var thirdDl = third.replace(/まで$/, '');
+if (third === '期限未定' || new RegExp('^(?:' + DEADLINE_RE.source + ')$').test(thirdDl)) { combo += '／' + third; used = 3; }
+}
+merged.push(combo);
+i += used;
+continue;
+}
+}
+merged.push(cur);
+i++;
+}
+return { decisions: decisions, homework: merged.map(parseHomeworkLine) };
+}
+function cleanDecision(d) {
+var t = String(d || '').replace(/[^\s、。]{1,10}：はい[\s\S]*$/, '');
+t = t.split('で決めてよろしいでしょうか').join('で決める');
+t = t.replace(/でしょうか。?$/, '。');
+t = t.trim();
+if (t && !/。$/.test(t)) t += '。';
+return t;
+}
+function reclassifyDecisions(decisions) {
+var keep = [], moved = [];
+decisions.forEach(function (pair) {
+var text = pair.text, seg = pair.seg;
+var pm = text.match(/^([^\s：:、]{1,10})：(.+)$/);
+if (pm) {
+var isSpeaker = splitTurns(seg).some(function (t) { return t.speaker && coreName(t.speaker) === coreName(pm[1]); });
+if (isSpeaker) text = pm[2].trim();
+}
+var done = false;
+var mB = text.match(/^(.{2,6}?)さんが?(.+)$/);
+if (mB && text.indexOf('決め') < 0 && text.indexOf('決定') < 0) {
+var cnB = coreName(mB[1]);
+if (NON_ASSIGNEE.indexOf(cnB) < 0 && cnB.length >= 2 && seg.indexOf(cnB) >= 0) {
+var evB = evidenceText(seg, cnB);
+if (findDeadlines(evB).length && /(します|お願い|作成|取ります|作ります|作って|交換|報告|配布|準備)/.test(text)) {
+var sd = stripDeadline(mB[2].trim());
+moved.push({ item: { who: mB[1], what: sd.text, when: sd.when || '期限未定' }, seg: seg, segIdx: pair.segIdx });
+done = true;
+}
+}
+}
+if (!done && findDeadlines(text).length) {
+var turns = splitTurns(seg);
+for (var i = 0; i < turns.length; i++) {
+var sp = turns[i].speaker;
+if (!sp) continue;
+var cn = coreName(sp);
+if (NON_ASSIGNEE.indexOf(cn) >= 0 || cn.length < 2) continue;
+if (containment(text, turns[i].text) >= 0.7) {
+var sd2 = stripDeadline(text);
+moved.push({ item: { who: sp, what: sd2.text, when: sd2.when || '期限未定' }, seg: seg, segIdx: pair.segIdx });
+done = true;
+break;
+}
+}
+}
+if (!done) keep.push({ text: text, seg: seg, segIdx: pair.segIdx });
+});
+return { keep: keep, moved: moved };
+}
+function verifyExtraction(decisions, homework, fullText) {
+var rc = reclassifyDecisions(decisions);
+decisions = rc.keep;
+homework = homework.concat(rc.moved);
+var outHw = [];
+homework.forEach(function (pair) {
+var item = pair.item, seg = pair.seg;
+var who = item.who, what = item.what, when = item.when;
+var cn = coreName(who);
+if (LABEL_WORDS.indexOf(who) >= 0 || LABEL_WORDS.indexOf(cn) >= 0) return;
+if (amountOnly(what)) return;
+if (what.slice(-4) === 'について') return;
+if (what.length <= 3 && containment(what, seg) < 0.4) return;
+if (cn && cn !== '担当未定') {
+if (seg.indexOf(cn) < 0 && fullText.indexOf(cn) < 0) return;
+if (what.indexOf(cn) >= 0) return;
+}
+if (who === '担当未定' && what.length >= 12 && /。$/.test(what)) return;
+var ev1 = (cn && cn !== '担当未定') ? evidenceText(seg, cn) : seg;
+var ev2 = (cn && cn !== '担当未定') ? evidenceText(fullText, cn) : fullText;
+var found1 = findDeadlines(ev1);
+var found2 = findDeadlines(ev2);
+var flag = false;
+if (when && when !== '期限未定') {
+if (ev1.indexOf(when) < 0 && ev2.indexOf(when) < 0) {
+var cand = found1.length ? found1 : found2;
+if (cand.length === 1) { when = cand[0]; if (what.length <= 5) flag = true; }
+else if (cand.length >= 2) flag = true;
+else { when = '期限未定'; flag = true; }
+}
+} else {
+if (found1.length === 1) when = found1[0];
+else if (found1.length >= 2) flag = true;
+else if (found2.length === 1) when = found2[0];
+else if (found2.length >= 2) flag = true;
+}
+if (cn && cn !== '担当未定') {
+var cEv = containment(what, ev1);
+if (cEv < 0.2) return;
+if (cEv < 0.4) flag = true;
+}
+var c = containment(what, seg);
+if (c < 0.4) {
+if (who === '担当未定') return;
+flag = true;
+}
+outHw.push({ who: who, what: what, when: when, flag: flag, seg: seg, segIdx: pair.segIdx });
+});
+function normWhat(w) {
+return String(w || '').replace(/(を取ります|を取る|します|する|ました|です)$/, '').replace(/^[、。 ]+|[、。 ]+$/g, '');
+}
+var ded = [];
+outHw.forEach(function (h) {
+var dupIdx = -1;
+for (var i = 0; i < ded.length; i++) {
+var k = ded[i];
+if (coreName(k.who) === coreName(h.who) && k.when === h.when) {
+var na = normWhat(k.what), nb = normWhat(h.what);
+if (na && nb && (na.indexOf(nb) >= 0 || nb.indexOf(na) >= 0)) { dupIdx = i; break; }
+}
+}
+if (dupIdx >= 0) {
+if (h.what.length > ded[dupIdx].what.length) ded[dupIdx] = h;
+return;
+}
+for (var j = 0; j < ded.length; j++) {
+var k2 = ded[j];
+if (coreName(k2.who) === coreName(h.who) && Math.max(containment(h.what, k2.what), containment(k2.what, h.what)) >= 0.7) { dupIdx = j; break; }
+}
+if (dupIdx >= 0) {
+if (h.what.length > ded[dupIdx].what.length) ded[dupIdx] = h;
+} else ded.push(h);
+});
+outHw = ded;
+var outDec = [];
+decisions.forEach(function (pair) {
+var t = cleanDecision(pair.text);
+if (t.replace(/\d+万円|\d+円/g, '').replace(/[、。 ]/g, '').length < 2 && (t.indexOf('万円') >= 0 || t.indexOf('円') >= 0)) return;
+var anchors = t.match(/\d+万円|\d{1,2}月\d{1,2}日|\d{1,2}日/g) || [];
+var grounded = containment(t, pair.seg) >= 0.4 || anchors.some(function (a) { return pair.seg.indexOf(a) >= 0; });
+if (!grounded) return;
+if (findDeadlines(t).length) {
+var drop = false;
+for (var i = 0; i < outHw.length; i++) {
+var h = outHw[i];
+if (h.segIdx !== pair.segIdx) continue;
+var stripped = t.replace(DEADLINE_RE_G, '').replace(/(までに|まで)/g, '');
+if (stripped.replace(/[、。 ]/g, '').length >= 4 && Math.max(containment(stripped, h.what), containment(h.what, stripped)) >= 0.7) { drop = true; break; }
+}
+if (drop) return;
+}
+var dup = false;
+for (var j = 0; j < outDec.length; j++) {
+if (containment(t, outDec[j]) >= 0.85 || containment(outDec[j], t) >= 0.85) { dup = true; break; }
+}
+if (dup) return;
+outDec.push(t);
+});
+var hwStrs = outHw.map(function (h) {
+return h.who + '／' + h.what + '／' + h.when + (h.flag ? '（要確認）' : '');
+});
+return { decisions: uniq(outDec), homework: uniq(hwStrs) };
+}
+function extractStage(text) {
+var segs = splitSegments(text, 230);
+var allDec = [], allHw = [];
+var chain = Promise.resolve();
+segs.forEach(function (seg, idx) {
+chain = chain.then(function () {
+checkCancel();
+if (segs.length > 1) setStatus('抜き出し中…（' + (idx + 1) + ' / ' + segs.length + '）');
+var prompt = EXTRACT_HEAD + EXTRACT_NOTES + '\n\n' + seg;
 return chat(prompt, 700).then(function (raw) {
-var parsed = parseExtraction(raw);
-all.decisions = all.decisions.concat(parsed.decisions);
-all.homework = all.homework.concat(parsed.homework);
+var parsed = parseExtractionItems(raw);
+parsed.decisions.forEach(function (d) { allDec.push({ text: d, seg: seg, segIdx: idx }); });
+parsed.homework.forEach(function (h) { allHw.push({ item: h, seg: seg, segIdx: idx }); });
 });
 });
 });
 return chain.then(function () {
-return { decisions: uniq(all.decisions), homework: uniq(all.homework)};
+return verifyExtraction(allDec, allHw, text);
 });
 }
 function essenceStage(text, ext) {
@@ -1971,10 +2291,11 @@ var prompt =
 '次の文章と、そこから抜き出した「決まったこと」「宿題」を読んでください。\n' +
 'この会議・文章で集まった人たち（書き手）が一番悩んでいること、集まった本当の理由を、1〜2文で短く言語化してください。' +
 '決定事項の列挙ではなく、背景にある一番の悩みを書いてください。出力はその文だけにしてください。\n\n' +
-'\n' + (ext.decisions.map(function (d) { return '- ' + d;}).join('\n') || '- なし') + '\n' +
-'\n' + (ext.homework.map(function (h) { return '- ' + h;}).join('\n') || '- なし') + '\n\n' +
-'\n' + text.slice(0, 2600);
-return chat(prompt, 220).then(function (raw) { return cleanSentence(raw);});
+'【決まったこと】\n' + (ext.decisions.map(function (d) { return '- ' + d; }).join('\n') || '- なし') + '\n\n' +
+'【宿題】\n' + (ext.homework.map(function (h) { return '- ' + h; }).join('\n') || '- なし') + '\n\n' +
+'【本文】\n' + text.slice(0, 2600) + '\n\n' +
+'一番の悩み：';
+return chat(prompt, 220).then(function (raw) { return cleanSentence(raw).replace(/^一番の悩み[:：]\s*/, ''); });
 }
 function coreStage(text, ext, essence) {
 var prompt =
@@ -2066,7 +2387,7 @@ releaseASR(); /* 要約モデルを読み込む前に、文字起こしモデル
 checkCancel();
 resetProgress();
 setStep('extract', 'active');
-setStepSub('extract', llmEngine? '': '要約モデルを読み込んでいます（初回は約490MB）');
+setStepSub('extract', llmEngine? '': '要約モデルを読み込んでいます（初回は約1.2GB）');
 setStatus('決まったこと・宿題を抜き出しています…');
 return extractStage(transcript);
 }).then(function (ext) {
