@@ -597,6 +597,11 @@
         <button class="sample-btn" id="btn-sample" type="button">サンプルで試す（町内会の会議）</button>
         <p class="sample-note">試作用の短い会議テキストで、要約だけを試せます。</p>
 
+                <div id="test-measure-last" style="display:none;margin:14px 0;padding:10px 12px;border:1px solid #2a4a5a;border-radius:10px;background:rgba(10,24,32,.55);text-align:left;">
+          <b style="font-size:13px;">前回の計測結果（Pass 11 テスト版）</b>
+          <pre id="test-measure-last-body" style="white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.7;margin:6px 0 0;"></pre>
+        </div>
+
         <h2 class="section-title" id="history-title">最近のまとめ</h2>
         <div id="history-list"></div>
         <p class="history-empty" id="history-empty">まだまとめがありません。録音するか、文章を貼ってみてください。</p>
@@ -1660,6 +1665,95 @@ var r = document.getElementById('test-metrics-result');
 if (r) r.textContent = txt;
 }
 renderTestMetrics();
+/* Pass 11 テスト版： 計測結果の永続化（2026-12-03 追加）。
+処理中はブラウザ操作側からタブが読めなくなることがあるため、完了／
+エラーの時点で計測値と結果要約を localStorage に保存し、処理が終わった
+後にホーム画面を開くだけで数値を回収できるようにする。保存と表示の
+追加のみで、処理フロー・パイプラインには触らない。 */
+var MEASURE_KEY = 'shinmatome.measure.last';
+function saveMeasureRecord(status, entry, errorText) {
+try {
+var totalSec = (typeof procStartTs === 'number' && procStartTs > 0) ? (Date.now() - procStartTs) / 1000 : null;
+var lines = [];
+lines.push('状態: ' + (status === 'done' ? '完了' : 'エラーで停止'));
+lines.push('保存日時: ' + new Date().toLocaleString('ja-JP'));
+lines.push('crossOriginIsolated: ' + (window.crossOriginIsolated ? 'true' : 'false'));
+lines.push('ハードウェア並列度: ' + (navigator.hardwareConcurrency || '不明') + ' / numThreads設定: ' + (testConfiguredThreads() == null ? '(未設定)' : testConfiguredThreads()) + ' / 実効スレッド: ' + testEffectiveThreads());
+lines.push('使用デバイス: ' + (testMetrics.device ? testMetrics.device : '(読み込み前)'));
+lines.push('WebGPU: ' + (testMetrics.webgpuNote ? testMetrics.webgpuNote : '(未確認)'));
+lines.push('事前ダウンロード（pre-warm）: ' + testFmtSec(testMetrics.prewarmSec));
+lines.push('モデル読み込み: ' + testFmtSec(testMetrics.loadSec));
+if (testMetrics.segments.length) {
+var tot = 0;
+var parts = testMetrics.segments.map(function (s, i) { if (s != null) tot += s; return (i + 1) + '件目 ' + (s == null ? '―' : s.toFixed(1) + '秒'); });
+lines.push('抜き出し（区切りごと）: ' + parts.join(' / ') + '（合計 ' + tot.toFixed(1) + ' 秒）');
+} else {
+lines.push('抜き出し（区切りごと）: ―');
+}
+lines.push('検証: ' + testFmtSec(testMetrics.verifySec, 2));
+lines.push('悩み・芯（統合段）: ' + testFmtSec(testMetrics.essenceCoreSec));
+lines.push('総経過: ' + testFmtSec(totalSec));
+if (status === 'done' && entry) {
+lines.push('');
+lines.push('【結果】');
+lines.push('芯： ' + (entry.core || ''));
+lines.push('一番の悩み： ' + (entry.essence || ''));
+lines.push('決まったこと：');
+(entry.decisions || []).forEach(function (d) { lines.push('・' + d); });
+if (!(entry.decisions || []).length) lines.push('・なし');
+lines.push('宿題：');
+(entry.homework || []).forEach(function (h) { lines.push('・' + h); });
+if (!(entry.homework || []).length) lines.push('・なし');
+}
+if (status === 'error') {
+lines.push('');
+lines.push('【エラー】');
+lines.push(String(errorText || '不明なエラー'));
+}
+var rec = {
+ts: Date.now(),
+status: status,
+totalSec: totalSec,
+metrics: {
+crossOriginIsolated: !!window.crossOriginIsolated,
+hardwareConcurrency: navigator.hardwareConcurrency || null,
+numThreadsConfigured: testConfiguredThreads(),
+effectiveThreads: String(testEffectiveThreads()),
+device: testMetrics.device || '',
+webgpuNote: testMetrics.webgpuNote || '',
+prewarmSec: testMetrics.prewarmSec,
+loadSec: testMetrics.loadSec,
+segments: testMetrics.segments.slice(),
+verifySec: testMetrics.verifySec,
+essenceCoreSec: testMetrics.essenceCoreSec
+},
+result: (status === 'done' && entry) ? {
+core: entry.core || '',
+essence: entry.essence || '',
+decisions: (entry.decisions || []).slice(),
+homework: (entry.homework || []).slice()
+} : null,
+error: (status === 'error') ? String(errorText || '') : null,
+text: lines.join('\n')
+};
+localStorage.setItem(MEASURE_KEY, JSON.stringify(rec));
+} catch (e) {}
+renderLastMeasure();
+}
+function renderLastMeasure() {
+var wrap = document.getElementById('test-measure-last');
+var body = document.getElementById('test-measure-last-body');
+if (!wrap || !body) return;
+var rec = null;
+try {
+var raw = localStorage.getItem(MEASURE_KEY);
+if (raw) rec = JSON.parse(raw);
+} catch (e) { rec = null; }
+if (!rec || !rec.text) { wrap.style.display = 'none'; return; }
+body.textContent = rec.text;
+wrap.style.display = 'block';
+}
+renderLastMeasure();
 
 /* ライブラリ読み込み失敗のときに利用者へ出す説明（次に取る行動が分かる文面） */
 var LIB_FAIL_MESSAGE =
@@ -2592,6 +2686,7 @@ clearCrumb(); /* 正常に完了したのでパンくずを消す */
 releaseLLM(); /* 次の処理に備えて要約モデルを解放する（次回はキャッシュから再読み込み） */
 stopElapsed();
 renderTestMetrics();
+saveMeasureRecord('done', entry, null);
 showResult(entry, true);
 toast('まとめができました');
 }).catch(function (err) {
@@ -2605,6 +2700,7 @@ $('#process-error-text').textContent = (err && err.friendly)
 : '通信が不安定なときや、スマホの空き容量が少ないときに起きやすいエラーです。Wi-Fiにつないで、もう一度お試しください。' +
 '（詳細：' + (err && err.message? err.message: '不明なエラー') + '）';
 $('#process-error').classList.add('show');
+saveMeasureRecord('error', null, document.getElementById('process-error-text').textContent);
 });
 }
 $('#btn-process-cancel').addEventListener('click', function () {
