@@ -739,6 +739,7 @@
           <p class="progress-text" id="progress-text"></p>
         </div>
         <p class="progress-text" id="process-status"></p>
+        <p class="progress-text" id="process-elapsed"></p>
         <div class="notice-wrap">
           <button class="notice-toggle" type="button" aria-expanded="false" aria-controls="notice-process">
             <span class="notice-toggle-label"><span class="notice-toggle-icon" aria-hidden="true">⚠</span>注意書き</span>
@@ -1585,6 +1586,23 @@ $('#progress-bar').style.width = '0%';
 $('#progress-text').textContent = '';
 }
 function setStatus(msg) { $('#process-status').textContent = msg || '';}
+/* 処理の経過時間表示（2026-12-03 Pass 10）： 数字が止まって見えないように、
+処理中は1秒ごとに経過時間を出し続ける。 */
+var procStartTs = 0;
+var procTimer = null;
+function startElapsed() {
+procStartTs = Date.now();
+stopElapsed();
+procTimer = setInterval(updateElapsed, 1000);
+updateElapsed();
+}
+function updateElapsed() {
+var el = $('#process-elapsed');
+if (el) el.textContent = '経過時間 ' + fmtElapsed(Date.now() - procStartTs);
+}
+function stopElapsed() {
+if (procTimer) { clearInterval(procTimer); procTimer = null; }
+}
 
 /* ライブラリ読み込み失敗のときに利用者へ出す説明（次に取る行動が分かる文面） */
 var LIB_FAIL_MESSAGE =
@@ -1930,7 +1948,7 @@ arr.forEach(function (s) { var k = s.replace(/\s/g, ''); if (!seen[k]) { seen[k]
 return out;
 }
 /* ============================================================
-段階1（2026-12-03 Pass 9）： 発言単位の細分化 → 締めた指示で抜き出し → 決定的検証
+段階1（2026-12-03 Pass 9、Pass 10で生成上限700→400・進捗表示を追加）： 発言単位の細分化 → 締めた指示で抜き出し → 決定的検証
 - 文章を発言（話者ブロック）単位に割り、約230字ごとに区切って抜き出す。
   区切りをまたぐ依頼・引き受けも、検証段が全文側の根拠で期限を補う。
 - 検証段（原文との機械的な照合）： 担当者が原文に無い項目、金額だけの項目、
@@ -2273,9 +2291,10 @@ var chain = Promise.resolve();
 segs.forEach(function (seg, idx) {
 chain = chain.then(function () {
 checkCancel();
-if (segs.length > 1) setStatus('抜き出し中…（' + (idx + 1) + ' / ' + segs.length + '）');
+setStatus('抜き出し中…（' + (idx + 1) + ' / ' + segs.length + '）');
+setStepSub('extract', '抜き出し ' + (idx + 1) + ' / ' + segs.length + ' 件目');
 var prompt = EXTRACT_HEAD + EXTRACT_NOTES + '\n\n' + seg;
-return chat(prompt, 700).then(function (raw) {
+return chat(prompt, 400).then(function (raw) {
 var parsed = parseExtractionItems(raw);
 parsed.decisions.forEach(function (d) { allDec.push({ text: d, seg: seg, segIdx: idx }); });
 parsed.homework.forEach(function (h) { allHw.push({ item: h, seg: seg, segIdx: idx }); });
@@ -2283,32 +2302,37 @@ parsed.homework.forEach(function (h) { allHw.push({ item: h, seg: seg, segIdx: i
 });
 });
 return chain.then(function () {
+checkCancel();
+setStatus('抜き出した内容を、原文と照合して検証しています…');
+setStepSub('extract', '原文と照合して検証中…');
 return verifyExtraction(allDec, allHw, text);
 });
 }
-function essenceStage(text, ext) {
+/* 段階2+3（2026-12-03 Pass 10）： 「一番の悩み」と「芯」は、本文を2回読ませず
+1回の生成でまとめて書かせる（呼び出し削減。ローカル検証台で、悩み・芯とも
+従来の分離方式と同等の文が得られ、正解6項目が維持されることを確認済み）。 */
+function essenceCoreStage(text, ext) {
 var prompt =
 '次の文章と、そこから抜き出した「決まったこと」「宿題」を読んでください。\n' +
-'この会議・文章で集まった人たち（書き手）が一番悩んでいること、集まった本当の理由を、1〜2文で短く言語化してください。' +
-'決定事項の列挙ではなく、背景にある一番の悩みを書いてください。出力はその文だけにしてください。\n\n' +
+'まず、この会議・文章で集まった人たち（書き手）が一番悩んでいること、集まった本当の理由を、1〜2文で短く書いてください。' +
+'決定事項の列挙ではなく、背景にある一番の悩みを書いてください。\n' +
+'次に、その悩みを踏まえて、この会議・文章の「芯」（これだけ読めば全体が分かる一番大事な要点）を、2文以内で書いてください。\n' +
+'出力は必ず次の2行だけにしてください。\n' +
+'一番の悩み：（悩みの文）\n' +
+'芯：（芯の文）\n\n' +
 '【決まったこと】\n' + (ext.decisions.map(function (d) { return '- ' + d; }).join('\n') || '- なし') + '\n\n' +
 '【宿題】\n' + (ext.homework.map(function (h) { return '- ' + h; }).join('\n') || '- なし') + '\n\n' +
-'【本文】\n' + text.slice(0, 2600) + '\n\n' +
-'一番の悩み：';
-return chat(prompt, 220).then(function (raw) { return cleanSentence(raw).replace(/^一番の悩み[:：]\s*/, ''); });
-}
-function coreStage(text, ext, essence) {
-var prompt =
-'次の材料から、この会議・文章の「芯」を書いてください。\n' +
-'芯とは、これだけ読めば全体が分かるという一番大事な要点です。2文以内で書いてください。' +
-'事務連絡や決定事項の列挙にせず、「一番の悩み」を踏まえて、本質が伝わる文にしてください。出力は芯の文だけにしてください。\n\n' +
-'\n' + essence + '\n' +
-'\n' + (ext.decisions.map(function (d) { return '- ' + d;}).join('\n') || '- なし') + '\n' +
-'\n' + (ext.homework.map(function (h) { return '- ' + h;}).join('\n') || '- なし') + '\n\n' +
-'\n' + text.slice(0, 1200);
-return chat(prompt, 220).then(function (raw) {
-var core = cleanSentence(raw).replace(/^芯[:：]\s*/, '');
-return core || essence;
+'【本文】\n' + text.slice(0, 2600);
+return chat(prompt, 300).then(function (raw) {
+var s = String(raw || '');
+var essence = '', core = '';
+var me = s.match(/一番の悩み[:：]\s*(.+)/);
+var mc = s.match(/^芯[:：]\s*(.+)/m);
+if (me) essence = cleanSentence(me[1]);
+if (mc) core = cleanSentence(mc[1]);
+if (!essence) essence = cleanSentence(s);
+if (!core) core = essence;
+return { essence: essence, core: core };
 });
 }
 function cleanSentence(raw) {
@@ -2355,6 +2379,7 @@ job.cancelled = false;
 var isAudio = source.type === 'audio';
 showView('process');
 resetSteps(isAudio);
+startElapsed();
 $('#process-lead').textContent = isAudio
 ? '録音の長さによっては、しばらく時間がかかります。'
 : '文章を読み込んで、芯・決まったこと・宿題にまとめます。';
@@ -2393,21 +2418,16 @@ return extractStage(transcript);
 }).then(function (ext) {
 checkCancel();
 setStep('extract', 'done');
+setStepSub('extract', '検証済み');
 setStep('essence', 'active');
-setStatus('一番の悩みを言葉にしています…');
-return essenceStage(transcript, ext).then(function (essence) {
-return { ext: ext, essence: essence};
+setStepSub('core', '一番の悩みとまとめて書きます');
+setStatus('一番の悩みと芯を書いています…');
+return essenceCoreStage(transcript, ext).then(function (ec) {
+return { ext: ext, essence: ec.essence, core: ec.core};
 });
 }).then(function (res) {
 checkCancel();
 setStep('essence', 'done');
-setStep('core', 'active');
-setStatus('芯を書いています…');
-return coreStage(transcript, res.ext, res.essence).then(function (core) {
-return { ext: res.ext, essence: res.essence, core: core};
-});
-}).then(function (res) {
-checkCancel();
 setStep('core', 'done');
 setStatus('');
 var entry = {
@@ -2427,9 +2447,11 @@ setCrumb('llm-run-done');
 saveEntry(entry);
 clearCrumb(); /* 正常に完了したのでパンくずを消す */
 releaseLLM(); /* 次の処理に備えて要約モデルを解放する（次回はキャッシュから再読み込み） */
+stopElapsed();
 showResult(entry, true);
 toast('まとめができました');
 }).catch(function (err) {
+stopElapsed();
 if (err && err.message === '__cancelled__') { showView('home'); return;}
 var active = document.querySelector('.step.active');
 if (active) { active.classList.remove('active'); active.classList.add('error'); active.querySelector('.dot').textContent = '!';}
@@ -2443,6 +2465,7 @@ $('#process-error').classList.add('show');
 }
 $('#btn-process-cancel').addEventListener('click', function () {
 job.cancelled = true;
+stopElapsed();
 showView('home');
 });
 $('#btn-retry').addEventListener('click', function () {
