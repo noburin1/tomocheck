@@ -2189,7 +2189,17 @@ var messages = [
 ];
 return pipe(messages, {
 max_new_tokens: maxTokens || 512,
-do_sample: false
+do_sample: false,
+/* Pass 16 [16-1]: repetition_penalty を 1.0（なし）で明示する。
+   配信中モデルの generation_config.json には 1.1 が入っており、
+   明示しないと Transformers.js がそれを既定値として合成し、
+   ブラウザ側でのみペナルティが効いて生成が地元（ペナルティなし）と
+   食い違っていた（pass15-vaio-analysis.md 項目1で特定。地元で 1.1 を
+   再現すると VAIO の失敗出力が内容一致で再現する）。ページ内の
+   テキスト生成はこの chat() 経由のみ（抜き出し・再抜き出し・統合段の
+   3呼び出しとも）なので、ここで固定すれば全て揃う。
+   地元検証台の generate16 と同一条件。 */
+repetition_penalty: 1.0
 }).then(function (out) {
 var gt = out && out[0] && out[0].generated_text;
 if (Array.isArray(gt)) {
@@ -2580,7 +2590,10 @@ keep.forEach(function (pair) {
 var target = rule3Target(pair.text, fullText);
 if (target) {
 var sd = stripDeadline(pair.text);
-moved.push({ item: { who: target, what: sd.text, when: sd.when || '期限未定' }, seg: pair.seg, segIdx: pair.segIdx });
+/* Pass 16 [16-2]: ルール3経由の印。verifyExtraction が内容チェックの
+   物差しを切り替えるためだけに使う。ルールA/B経由の項目には付けない。
+   地元検証台の reclassify16 と同一。 */
+moved.push({ item: { who: target, what: sd.text, when: sd.when || '期限未定', via: 'rule3' }, seg: pair.seg, segIdx: pair.segIdx });
 } else keep2.push(pair);
 });
 return { keep: keep2, moved: moved };
@@ -2626,6 +2639,14 @@ else if (found2.length >= 2) flag = true;
 }
 if (cn && cn !== '担当未定') {
 var cEv = containment(what, ev1);
+/* Pass 16 [16-2]: ルール3経由の項目に限り、内容チェックの物差しに
+   呼びかけ文（addressingTurns）を加える。ルール3の項目は定義上
+   「司会の依頼文＋本人の言い換え」の融合文で、本人の発言だけの
+   物差しでは依頼文の核が見えず、正解でも印ライン（0.4）未満に
+   入っていた（実測 0.32 → 0.63）。通常抽出・ルールA/B経由の項目の
+   判定と、落下ライン 0.2・印ライン 0.4 は一切変えない。
+   地元検証台の verify16 と同一。 */
+if (item.via === 'rule3') cEv = containment(what, ev1 + addressingTurns(fullText, cn));
 if (cEv < 0.2) return;
 if (cEv < 0.4) flag = true;
 }
