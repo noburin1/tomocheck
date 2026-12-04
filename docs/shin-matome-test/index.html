@@ -1623,7 +1623,7 @@ Pass 11 テスト版の計測（実行基盤の高速化を測るためだけの
 本番との差分は、計測・WASMスレッド設定・要約モデルの読み込み試行順
 （WebGPU→WASM）のみ。要約の手順・指示文・検証ロジックは本番と同一。
 ============================================================ */
-var testMetrics = { prewarmSec: null, loadSec: null, device: '', webgpuNote: '', segments: [], verifySec: null, essenceCoreSec: null, repair: [], unresolved: [] };
+var testMetrics = { prewarmSec: null, loadSec: null, device: '', webgpuNote: '', segments: [], verifySec: null, essenceCoreSec: null, repair: [], unresolved: [], raws: [], essenceRaw: null, essenceFallback: null, coreFallback: null };
 function testFmtSec(v, digits) {
 if (v == null || isNaN(v)) return '―';
 return v.toFixed(digits == null ? 1 : digits) + ' 秒';
@@ -1640,6 +1640,14 @@ function testEffectiveThreads() {
 if (!window.crossOriginIsolated) return 1;
 var n = testConfiguredThreads();
 return (n == null) ? '(ライブラリ既定)' : n;
+}
+function testRawLines() {
+/* Pass 14 ②: 全段の生出力（抜き出し・再抜き出し・統合段）を表示用に並べる */
+var out = [];
+(testMetrics.raws || []).forEach(function (r, i) { if (r != null) out.push('抜き出し' + (i + 1) + '件目: ' + r); });
+(testMetrics.repair || []).forEach(function (r) { if (r.raw != null) out.push('再抜き出し（' + r.who + '）: ' + r.raw); });
+if (testMetrics.essenceRaw != null) out.push('統合段: ' + testMetrics.essenceRaw);
+return out;
 }
 function renderTestMetrics() {
 var lines = [];
@@ -1668,6 +1676,15 @@ if (testMetrics.unresolved && testMetrics.unresolved.length) {
 lines.push('要確認のまま: ' + testMetrics.unresolved.join('・'));
 }
 lines.push('悩み・芯（統合段）: ' + testFmtSec(testMetrics.essenceCoreSec));
+if (testMetrics.essenceRaw != null) {
+lines.push('統合段フォールバック: 悩み=' + (testMetrics.essenceFallback ? '倒れた（全文を悩みに）' : 'なし') + ' / 芯=' + (testMetrics.coreFallback ? '倒れた（芯＝悩み）' : 'なし'));
+}
+var rawLines = testRawLines();
+if (rawLines.length) {
+lines.push('');
+lines.push('【生出力】');
+rawLines.forEach(function (l) { lines.push(l); });
+}
 var txt = lines.join('\n');
 var b = document.getElementById('test-metrics-body');
 if (b) b.textContent = txt;
@@ -1713,6 +1730,15 @@ lines.push('要確認のまま: ' + testMetrics.unresolved.join('・'));
 }
 lines.push('悩み・芯（統合段）: ' + testFmtSec(testMetrics.essenceCoreSec));
 lines.push('総経過: ' + testFmtSec(totalSec));
+if (testMetrics.essenceRaw != null) {
+lines.push('統合段フォールバック: 悩み=' + (testMetrics.essenceFallback ? '倒れた（全文を悩みに）' : 'なし') + ' / 芯=' + (testMetrics.coreFallback ? '倒れた（芯＝悩み）' : 'なし'));
+}
+var rawLines = testRawLines();
+if (rawLines.length) {
+lines.push('');
+lines.push('【生出力】');
+rawLines.forEach(function (l) { lines.push(l); });
+}
 if (status === 'done' && entry) {
 lines.push('');
 lines.push('【結果】');
@@ -1747,7 +1773,11 @@ segments: testMetrics.segments.slice(),
 verifySec: testMetrics.verifySec,
 essenceCoreSec: testMetrics.essenceCoreSec,
 repair: (testMetrics.repair || []).slice(),
-unresolved: (testMetrics.unresolved || []).slice()
+unresolved: (testMetrics.unresolved || []).slice(),
+raws: (testMetrics.raws || []).slice(),
+essenceRaw: testMetrics.essenceRaw,
+essenceFallback: testMetrics.essenceFallback,
+coreFallback: testMetrics.coreFallback
 },
 result: (status === 'done' && entry) ? {
 core: entry.core || '',
@@ -2509,6 +2539,13 @@ if (t.replace(/\d+万円|\d+円/g, '').replace(/[、。 ]/g, '').length < 2 && (
 var anchors = t.match(/\d+万円|\d{1,2}月\d{1,2}日|\d{1,2}日/g) || [];
 var grounded = containment(t, pair.seg) >= 0.4 || anchors.some(function (a) { return pair.seg.indexOf(a) >= 0; });
 if (!grounded) return;
+/* Pass 14 ④: 金額を除いた残部の根拠。金額（万円／円）を含む決まったことが
+   金額アンカーだけで通過した場合、金額以外の部分の containment が 0 なら落とす。
+   日付だけの決定（8月9日開催など）は対象外。地元検証台の verify14 と同一。 */
+if (/\d+万円|\d+円/.test(t)) {
+var rest14 = t.replace(/\d+万円|\d+円/g, '');
+if (containment(rest14, pair.seg) === 0) return;
+}
 if (findDeadlines(t).length) {
 var drop = false;
 for (var i = 0; i < outHw.length; i++) {
@@ -2582,6 +2619,26 @@ if (DEADLINE_RE.test(own) || COMMIT_RE.test(own)) suspects.push(cn);
 });
 return suspects;
 }
+/* Pass 14 ③: 修復専用の区切り組み立て。verify 共有の evidenceText は
+   変更せず、修復だけこちらを使う。原文の順序のまま、重複なしで、
+   対象話者の発言と、その人への呼びかけ文（名前を含む他者の発言。
+   司会の導入・呼びかけがこれに当たる）だけを集める。
+   地元検証台の build_repair_segment と同一。 */
+function buildRepairSegment(text, core) {
+if (!core) return '';
+var seen = {}, parts = [];
+splitTurns(text).forEach(function (t) {
+var own = !!t.speaker && coreName(t.speaker) === core;
+if (!own && t.text.indexOf(core) < 0) return;
+splitSentences(t.text).forEach(function (s) {
+var key = s.replace(/[\s、。]/g, '');
+if (seen[key]) return;
+seen[key] = 1;
+parts.push(s);
+});
+});
+return parts.join('');
+}
 function repairMissingHomework(decPairs, hwPairs, text, verified) {
 var suspects = findMissingHomework(text, verified.homework);
 var targets = suspects.slice(0, MAX_REPAIR);
@@ -2589,7 +2646,7 @@ var chain = Promise.resolve();
 targets.forEach(function (core, i) {
 chain = chain.then(function () {
 checkCancel();
-var seg = evidenceText(text, core);
+var seg = buildRepairSegment(text, core);
 if (!seg) return null;
 setStatus('確認のため、' + core + 'さんの分をもう一度抜き出しています…');
 setStepSub('extract', '確認のため、' + core + 'さんの分をもう一度抜き出しています');
@@ -2601,7 +2658,7 @@ var segIdx = 1000 + i;
 parsed.decisions.forEach(function (d) { decPairs.push({ text: d, seg: seg, segIdx: segIdx }); });
 parsed.homework.forEach(function (h) { hwPairs.push({ item: h, seg: seg, segIdx: segIdx }); });
 verified = verifyExtraction(decPairs, hwPairs, text);
-testMetrics.repair.push({ who: core, sec: (performance.now() - repT0) / 1000 });
+testMetrics.repair.push({ who: core, sec: (performance.now() - repT0) / 1000, raw: raw });
 renderTestMetrics();
 });
 });
@@ -2632,6 +2689,7 @@ var prompt = EXTRACT_HEAD + EXTRACT_NOTES + '\n\n' + seg;
 var segT0 = performance.now();
 return chat(prompt, 400).then(function (raw) {
 testMetrics.segments[idx] = (performance.now() - segT0) / 1000;
+testMetrics.raws[idx] = raw;
 renderTestMetrics();
 var parsed = parseExtractionItems(raw);
 parsed.decisions.forEach(function (d) { allDec.push({ text: d, seg: seg, segIdx: idx }); });
@@ -2675,14 +2733,26 @@ var me = s.match(/一番の悩み[:：]\s*(.+)/);
 var mc = s.match(/^芯[:：]\s*(.+)/m);
 if (me) essence = cleanSentence(me[1]);
 if (mc) core = cleanSentence(mc[1]);
+/* Pass 14 ②: 統合段の生出力をそのまま計測に残し、無言だった
+   フォールバック（悩みが取れず全文を悩みにした／芯が取れず
+   core = essence に倒れた）が発動したら印を残す。 */
+testMetrics.essenceRaw = s;
+testMetrics.essenceFallback = !essence;
+testMetrics.coreFallback = !core;
+renderTestMetrics();
 if (!essence) essence = cleanSentence(s);
 if (!core) core = essence;
 return { essence: essence, core: core };
 });
 }
 function cleanSentence(raw) {
+/* Pass 14 ①: マークダウン記号（* _ バッククォートの連続）を決定的に除去する。
+   地元検証台の clean_sentence14 と同一。日本語文の通常の記号
+   （・／（）「」。、）には触れない。 */
 var t = String(raw || '').replace(/\s+/g, ' ').trim();
-t = t.replace(/^[「『""]+/, '').replace(/[」』""]+$/, '');
+t = t.replace(/\*+|_+|`+/g, '');
+t = t.replace(/\s+/g, ' ').trim();
+t = t.replace(/^[「『"」』"]+/, '').replace(/[「『"」』"]+$/, '');
 return t;
 }
 
@@ -2725,7 +2795,7 @@ var isAudio = source.type === 'audio';
 showView('process');
 resetSteps(isAudio);
 startElapsed();
-testMetrics = { prewarmSec: null, loadSec: null, device: '', webgpuNote: '', segments: [], verifySec: null, essenceCoreSec: null, repair: [], unresolved: [] };
+testMetrics = { prewarmSec: null, loadSec: null, device: '', webgpuNote: '', segments: [], verifySec: null, essenceCoreSec: null, repair: [], unresolved: [], raws: [], essenceRaw: null, essenceFallback: null, coreFallback: null };
 renderTestMetrics();
 $('#process-lead').textContent = isAudio
 ? '録音の長さによっては、しばらく時間がかかります。'
