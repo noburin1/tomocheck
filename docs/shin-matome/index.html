@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="data:," />
-    <title>芯まとめ 試作品</title>
+    <title>芯まとめ テスト版（Pass 11 計測）</title>
+    <script src="coi-serviceworker.min.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@600;800&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
@@ -596,6 +597,11 @@
         <button class="sample-btn" id="btn-sample" type="button">サンプルで試す（町内会の会議）</button>
         <p class="sample-note">試作用の短い会議テキストで、要約だけを試せます。</p>
 
+                <div id="test-measure-last" style="display:none;margin:14px 0;padding:10px 12px;border:1px solid #2a4a5a;border-radius:10px;background:rgba(10,24,32,.55);text-align:left;">
+          <b style="font-size:13px;">前回の計測結果（Pass 11 テスト版）</b>
+          <pre id="test-measure-last-body" style="white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.7;margin:6px 0 0;"></pre>
+        </div>
+
         <h2 class="section-title" id="history-title">最近のまとめ</h2>
         <div id="history-list"></div>
         <p class="history-empty" id="history-empty">まだまとめがありません。録音するか、文章を貼ってみてください。</p>
@@ -740,6 +746,10 @@
         </div>
         <p class="progress-text" id="process-status"></p>
         <p class="progress-text" id="process-elapsed"></p>
+        <div id="test-metrics" style="margin:14px 0;padding:10px 12px;border:1px solid #2a4a5a;border-radius:10px;background:rgba(10,24,32,.55);text-align:left;">
+          <b style="font-size:13px;">Pass 11 計測（テスト版）</b>
+          <pre id="test-metrics-body" style="white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.7;margin:6px 0 0;">計測情報を読み込んでいます…</pre>
+        </div>
         <div class="notice-wrap">
           <button class="notice-toggle" type="button" aria-expanded="false" aria-controls="notice-process">
             <span class="notice-toggle-label"><span class="notice-toggle-icon" aria-hidden="true">⚠</span>注意書き</span>
@@ -768,6 +778,10 @@
       <section id="view-result" class="view">
         <button class="back-btn" data-back type="button">‹ 戻る</button>
         <p class="result-meta" id="result-meta"></p>
+        <div id="test-metrics-result-wrap" style="margin:10px 0;padding:10px 12px;border:1px solid #2a4a5a;border-radius:10px;background:rgba(10,24,32,.55);text-align:left;">
+          <b style="font-size:13px;">Pass 11 計測（テスト版）</b>
+          <pre id="test-metrics-result" style="white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.7;margin:6px 0 0;"></pre>
+        </div>
         <div class="date-row">
           <label class="date-label" for="result-date"><span class="dic" aria-hidden="true">📅</span>会議の日付</label>
           <input type="date" id="result-date" />
@@ -1604,6 +1618,198 @@ function stopElapsed() {
 if (procTimer) { clearInterval(procTimer); procTimer = null; }
 }
 
+/* ============================================================
+Pass 11 テスト版の計測（実行基盤の高速化を測るためだけの追加）。
+本番との差分は、計測・WASMスレッド設定・要約モデルの読み込み試行順
+（WebGPU→WASM）のみ。要約の手順・指示文・検証ロジックは本番と同一。
+============================================================ */
+var testMetrics = { prewarmSec: null, loadSec: null, device: '', webgpuNote: '', segments: [], verifySec: null, essenceCoreSec: null, repair: [], unresolved: [], raws: [], essenceRaw: null, essenceFallback: null, coreFallback: null, coreFallbackValue: null };
+function testFmtSec(v, digits) {
+if (v == null || isNaN(v)) return '―';
+return v.toFixed(digits == null ? 1 : digits) + ' 秒';
+}
+function testConfiguredThreads() {
+try {
+var w = T && T.env && T.env.backends && T.env.backends.onnx && T.env.backends.onnx.wasm;
+return (w && typeof w.numThreads === 'number') ? w.numThreads : null;
+} catch (e) { return null; }
+}
+function testEffectiveThreads() {
+/* cross-origin isolation が無い環境では、Transformers.js と ORT の
+   両方が numThreads を 1 に落とす（ライブラリ実ソースで確認済み） */
+if (!window.crossOriginIsolated) return 1;
+var n = testConfiguredThreads();
+return (n == null) ? '(ライブラリ既定)' : n;
+}
+function testRawLines() {
+/* Pass 14 ②: 全段の生出力（抜き出し・再抜き出し・統合段）を表示用に並べる */
+var out = [];
+(testMetrics.raws || []).forEach(function (r, i) { if (r != null) out.push('抜き出し' + (i + 1) + '件目: ' + r); });
+(testMetrics.repair || []).forEach(function (r) { if (r.raw != null) out.push('再抜き出し（' + r.who + '）: ' + r.raw); });
+if (testMetrics.essenceRaw != null) out.push('統合段: ' + testMetrics.essenceRaw);
+return out;
+}
+function renderTestMetrics() {
+var lines = [];
+lines.push('crossOriginIsolated: ' + (window.crossOriginIsolated ? 'true' : 'false'));
+lines.push('ハードウェア並列度: ' + (navigator.hardwareConcurrency || '不明') + ' / numThreads設定: ' + (testConfiguredThreads() == null ? '(未設定)' : testConfiguredThreads()) + ' / 実効スレッド: ' + testEffectiveThreads());
+lines.push('使用デバイス: ' + (testMetrics.device ? testMetrics.device : '(読み込み前)'));
+lines.push('WebGPU: ' + (testMetrics.webgpuNote ? testMetrics.webgpuNote : '(未確認)'));
+lines.push('事前ダウンロード（pre-warm）: ' + testFmtSec(testMetrics.prewarmSec));
+lines.push('モデル読み込み: ' + testFmtSec(testMetrics.loadSec));
+if (testMetrics.segments.length) {
+var tot = 0;
+var parts = testMetrics.segments.map(function (s, i) { tot += s; return (i + 1) + '件目 ' + s.toFixed(1) + '秒'; });
+lines.push('抜き出し（区切りごと）: ' + parts.join(' / ') + '（合計 ' + tot.toFixed(1) + ' 秒）');
+} else {
+lines.push('抜き出し（区切りごと）: ―');
+}
+lines.push('検証: ' + testFmtSec(testMetrics.verifySec, 2));
+if (testMetrics.repair && testMetrics.repair.length) {
+var rtot = 0;
+var rparts = testMetrics.repair.map(function (r) { if (r.sec != null) rtot += r.sec; return r.who + ' ' + (r.sec == null ? '―' : r.sec.toFixed(1) + '秒') + (r.runaway && r.runaway.runaway ? '・暴走検出（' + r.runaway.reason + '）' : ''); });
+lines.push('再抜き出し: ' + rparts.join(' / ') + '（計 ' + testMetrics.repair.length + ' 回・合計 ' + rtot.toFixed(1) + ' 秒）');
+} else {
+lines.push('再抜き出し: なし');
+}
+if (testMetrics.unresolved && testMetrics.unresolved.length) {
+lines.push('要確認のまま: ' + testMetrics.unresolved.join('・'));
+}
+lines.push('悩み・芯（統合段）: ' + testFmtSec(testMetrics.essenceCoreSec));
+if (testMetrics.essenceRaw != null) {
+lines.push('統合段フォールバック: 悩み=' + (testMetrics.essenceFallback ? '倒れた（全文を悩みに）' : 'なし') + ' / 芯=' + (testMetrics.coreFallback ? '倒れた（芯は作れませんでした）' : 'なし'));
+if (testMetrics.coreFallbackValue != null) lines.push('芯が取れなかった時の記録（悩みの文）: ' + testMetrics.coreFallbackValue);
+}
+var rawLines = testRawLines();
+if (rawLines.length) {
+lines.push('');
+lines.push('【生出力】');
+rawLines.forEach(function (l) { lines.push(l); });
+}
+var txt = lines.join('\n');
+var b = document.getElementById('test-metrics-body');
+if (b) b.textContent = txt;
+var r = document.getElementById('test-metrics-result');
+if (r) r.textContent = txt;
+}
+renderTestMetrics();
+/* Pass 11 テスト版： 計測結果の永続化（2026-12-03 追加）。
+処理中はブラウザ操作側からタブが読めなくなることがあるため、完了／
+エラーの時点で計測値と結果要約を localStorage に保存し、処理が終わった
+後にホーム画面を開くだけで数値を回収できるようにする。保存と表示の
+追加のみで、処理フロー・パイプラインには触らない。 */
+var MEASURE_KEY = 'shinmatome.measure.last';
+function saveMeasureRecord(status, entry, errorText) {
+try {
+var totalSec = (typeof procStartTs === 'number' && procStartTs > 0) ? (Date.now() - procStartTs) / 1000 : null;
+var lines = [];
+lines.push('状態: ' + (status === 'done' ? '完了' : 'エラーで停止'));
+lines.push('保存日時: ' + new Date().toLocaleString('ja-JP'));
+lines.push('crossOriginIsolated: ' + (window.crossOriginIsolated ? 'true' : 'false'));
+lines.push('ハードウェア並列度: ' + (navigator.hardwareConcurrency || '不明') + ' / numThreads設定: ' + (testConfiguredThreads() == null ? '(未設定)' : testConfiguredThreads()) + ' / 実効スレッド: ' + testEffectiveThreads());
+lines.push('使用デバイス: ' + (testMetrics.device ? testMetrics.device : '(読み込み前)'));
+lines.push('WebGPU: ' + (testMetrics.webgpuNote ? testMetrics.webgpuNote : '(未確認)'));
+lines.push('事前ダウンロード（pre-warm）: ' + testFmtSec(testMetrics.prewarmSec));
+lines.push('モデル読み込み: ' + testFmtSec(testMetrics.loadSec));
+if (testMetrics.segments.length) {
+var tot = 0;
+var parts = testMetrics.segments.map(function (s, i) { if (s != null) tot += s; return (i + 1) + '件目 ' + (s == null ? '―' : s.toFixed(1) + '秒'); });
+lines.push('抜き出し（区切りごと）: ' + parts.join(' / ') + '（合計 ' + tot.toFixed(1) + ' 秒）');
+} else {
+lines.push('抜き出し（区切りごと）: ―');
+}
+lines.push('検証: ' + testFmtSec(testMetrics.verifySec, 2));
+if (testMetrics.repair && testMetrics.repair.length) {
+var rtot2 = 0;
+var rparts2 = testMetrics.repair.map(function (r) { if (r.sec != null) rtot2 += r.sec; return r.who + ' ' + (r.sec == null ? '―' : r.sec.toFixed(1) + '秒') + (r.runaway && r.runaway.runaway ? '・暴走検出（' + r.runaway.reason + '）' : ''); });
+lines.push('再抜き出し: ' + rparts2.join(' / ') + '（計 ' + testMetrics.repair.length + ' 回・合計 ' + rtot2.toFixed(1) + ' 秒）');
+} else {
+lines.push('再抜き出し: なし');
+}
+if (testMetrics.unresolved && testMetrics.unresolved.length) {
+lines.push('要確認のまま: ' + testMetrics.unresolved.join('・'));
+}
+lines.push('悩み・芯（統合段）: ' + testFmtSec(testMetrics.essenceCoreSec));
+lines.push('総経過: ' + testFmtSec(totalSec));
+if (testMetrics.essenceRaw != null) {
+lines.push('統合段フォールバック: 悩み=' + (testMetrics.essenceFallback ? '倒れた（全文を悩みに）' : 'なし') + ' / 芯=' + (testMetrics.coreFallback ? '倒れた（芯は作れませんでした）' : 'なし'));
+if (testMetrics.coreFallbackValue != null) lines.push('芯が取れなかった時の記録（悩みの文）: ' + testMetrics.coreFallbackValue);
+}
+var rawLines = testRawLines();
+if (rawLines.length) {
+lines.push('');
+lines.push('【生出力】');
+rawLines.forEach(function (l) { lines.push(l); });
+}
+if (status === 'done' && entry) {
+lines.push('');
+lines.push('【結果】');
+lines.push('芯： ' + (entry.core || ''));
+lines.push('一番の悩み： ' + (entry.essence || ''));
+lines.push('決まったこと：');
+(entry.decisions || []).forEach(function (d) { lines.push('・' + d); });
+if (!(entry.decisions || []).length) lines.push('・なし');
+lines.push('宿題：');
+(entry.homework || []).forEach(function (h) { lines.push('・' + h); });
+if (!(entry.homework || []).length) lines.push('・なし');
+}
+if (status === 'error') {
+lines.push('');
+lines.push('【エラー】');
+lines.push(String(errorText || '不明なエラー'));
+}
+var rec = {
+ts: Date.now(),
+status: status,
+totalSec: totalSec,
+metrics: {
+crossOriginIsolated: !!window.crossOriginIsolated,
+hardwareConcurrency: navigator.hardwareConcurrency || null,
+numThreadsConfigured: testConfiguredThreads(),
+effectiveThreads: String(testEffectiveThreads()),
+device: testMetrics.device || '',
+webgpuNote: testMetrics.webgpuNote || '',
+prewarmSec: testMetrics.prewarmSec,
+loadSec: testMetrics.loadSec,
+segments: testMetrics.segments.slice(),
+verifySec: testMetrics.verifySec,
+essenceCoreSec: testMetrics.essenceCoreSec,
+repair: (testMetrics.repair || []).slice(),
+unresolved: (testMetrics.unresolved || []).slice(),
+raws: (testMetrics.raws || []).slice(),
+essenceRaw: testMetrics.essenceRaw,
+essenceFallback: testMetrics.essenceFallback,
+coreFallback: testMetrics.coreFallback,
+coreFallbackValue: testMetrics.coreFallbackValue
+},
+result: (status === 'done' && entry) ? {
+core: entry.core || '',
+essence: entry.essence || '',
+decisions: (entry.decisions || []).slice(),
+homework: (entry.homework || []).slice()
+} : null,
+error: (status === 'error') ? String(errorText || '') : null,
+text: lines.join('\n')
+};
+localStorage.setItem(MEASURE_KEY, JSON.stringify(rec));
+} catch (e) {}
+renderLastMeasure();
+}
+function renderLastMeasure() {
+var wrap = document.getElementById('test-measure-last');
+var body = document.getElementById('test-measure-last-body');
+if (!wrap || !body) return;
+var rec = null;
+try {
+var raw = localStorage.getItem(MEASURE_KEY);
+if (raw) rec = JSON.parse(raw);
+} catch (e) { rec = null; }
+if (!rec || !rec.text) { wrap.style.display = 'none'; return; }
+body.textContent = rec.text;
+wrap.style.display = 'block';
+}
+renderLastMeasure();
+
 /* ライブラリ読み込み失敗のときに利用者へ出す説明（次に取る行動が分かる文面） */
 var LIB_FAIL_MESSAGE =
 'AIの部品（ライブラリ）を読み込めませんでした。\n' +
@@ -1648,6 +1854,10 @@ clearInterval(tick);
 T = mod;
 T.env.allowLocalModels = false;
 T.env.useBrowserCache = true;
+/* Pass 11 テスト版： WASM のスレッド数をハードウェア並列度に合わせる
+   （cross-origin isolation が無い環境では ORT 側で 1 に落ちる） */
+try { T.env.backends.onnx.wasm.numThreads = Math.max(1, navigator.hardwareConcurrency || 1); } catch (e) {}
+renderTestMetrics();
 setCrumb('lib-loaded');
 setStatus('');
 return T;
@@ -1692,6 +1902,7 @@ var opts = { progress_callback: progressCallback};
 Object.keys(att.opts).forEach(function (k) { opts[k] = att.opts[k];});
 return pipelineWithWatchdog(task, att.model, opts).then(function (p) {
 p.__model = att.model;
+p.__device = att.opts.device || '';
 return p;
 }).catch(function (e) { lastErr = e; return null;});
 });
@@ -1845,15 +2056,84 @@ if (failed > 0 && !prewarmBroken) throw new Error('network error (事前ダウ�
 }, function () { /* キャッシュが開けない環境では本体の通常読み込みに任せる */ });
 }
 
+/* Pass 11 テスト版（2026-12-03 修正）： WebGPU の事前確認。
+Transformers.js の createInferenceSession は、最初のセッション生成の
+Promise をモジュール内に保持し続け、二度とリセットしない。最初が
+WebGPU で失敗すると、後続のセッション生成はすべて「await その失敗」で
+同じ例外を受けて倒れる（VAIO 実測で確認、ライブラリ実ソースで特定）。
+tryPipelines の試行ごと catch は動くが、WASM 試行そのものが始まらない。
+対策は2段構え：
+1. WebGPU は requestAdapter() でアダプタが取れることを先に確かめた
+   場合だけ ORT に渡す（今回の VAIO の失敗は ORT に渡る前に止まる）。
+2. それでも WebGPU のセッション生成が失敗したら、同一ページ内では
+   回復できないため、1回だけページを読み直し、次回は WASM のみで試す
+   （sessionStorage の印で無限リロードを防ぐ。通信系の失敗は対象外で、
+   loadLLM 側の再試行に任せる）。 */
+function probeWebGPU() {
+if (!hasWebGPU()) return Promise.resolve({ ok: false, note: 'このブラウザには WebGPU がありません（navigator.gpu なし）→ WASM で読み込みます' });
+var req;
+try { req = navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }); }
+catch (e) { return Promise.resolve({ ok: false, note: 'WebGPU のアダプタ取得で例外（' + (e && e.message ? e.message : e) + '）→ WASM で読み込みます' }); }
+return Promise.resolve(req).then(function (adapter) {
+if (!adapter) return { ok: false, note: 'WebGPU のアダプタが取得できませんでした（requestAdapter が null）→ WebGPU は使わず WASM で読み込みます' };
+try {
+var w = T && T.env && T.env.backends && T.env.backends.onnx && T.env.backends.onnx.webgpu;
+if (w) w.adapter = adapter;
+} catch (e) {}
+var desc = '';
+try { if (adapter.info && (adapter.info.description || adapter.info.vendor)) desc = '（' + (adapter.info.description || adapter.info.vendor) + '）'; } catch (e) {}
+return { ok: true, note: 'アダプタ取得OK' + desc + ' → WebGPU で読み込みを試します' };
+}, function (e) {
+return { ok: false, note: 'WebGPU のアダプタ取得に失敗（' + (e && e.message ? e.message : e) + '）→ WASM で読み込みます' };
+});
+}
+
 function loadLLMOnce() {
 return loadLib().then(function () {
 T.env.remoteHost = LLM_HOST;
 T.env.remotePathTemplate = '{model}/';
+var prewarmT0 = performance.now();
 return prewarmLLM().then(function () {
+testMetrics.prewarmSec = (performance.now() - prewarmT0) / 1000;
+renderTestMetrics();
 var extData = LLM_CHUNKS.map(function (c) { return { path: c, data: 'onnx/' + c }; });
-return tryPipelines('text-generation', [
-{ model: LLM_MODEL_ID, opts: { dtype: 'q4f16', device: 'wasm', session_options: { externalData: extData } } }
-]);
+return probeWebGPU().then(function (probe) {
+var skipWebGPU = false;
+try { skipWebGPU = !!sessionStorage.getItem('pass11-no-webgpu'); } catch (e) {}
+testMetrics.webgpuNote = skipWebGPU
+? '前回の試行で WebGPU のセッション生成に失敗したため、今回は WASM のみで読み込みます'
+: probe.note;
+renderTestMetrics();
+var attempts = [];
+if (probe.ok && !skipWebGPU) attempts.push({ model: LLM_MODEL_ID, opts: { dtype: 'q4f16', device: 'webgpu', session_options: { externalData: extData } } });
+attempts.push({ model: LLM_MODEL_ID, opts: { dtype: 'q4f16', device: 'wasm', session_options: { externalData: extData } } });
+var loadT0 = performance.now();
+return tryPipelines('text-generation', attempts).then(function (pipe) {
+testMetrics.loadSec = (performance.now() - loadT0) / 1000;
+testMetrics.device = pipe.__device || '';
+if (attempts.length > 1 && testMetrics.device === 'wasm') {
+testMetrics.webgpuNote = probe.note + ' → WebGPU では読み込めず、WASM で読み込みました';
+}
+if (attempts.length > 1 && testMetrics.device === 'webgpu') {
+testMetrics.webgpuNote = probe.note + ' → WebGPU で読み込み成功';
+}
+try { sessionStorage.removeItem('pass11-no-webgpu'); } catch (e) {}
+renderTestMetrics();
+return pipe;
+}, function (err) {
+var msg = (err && err.message) || '';
+var networkish = /network|fetch|locate|事前ダウンロード/i.test(msg);
+if (attempts.length > 1 && !skipWebGPU && !networkish) {
+try { sessionStorage.setItem('pass11-no-webgpu', '1'); } catch (e) {}
+testMetrics.webgpuNote = 'WebGPU のセッション生成で失敗しました。ページを読み直して WASM のみで再試行します';
+renderTestMetrics();
+setStatus('WebGPUで読み込めなかったため、ページを読み直して、もう一度読み込みます…');
+setTimeout(function () { location.reload(); }, 300);
+return new Promise(function () {});
+}
+throw err;
+});
+});
 });
 });
 }
@@ -1909,7 +2189,17 @@ var messages = [
 ];
 return pipe(messages, {
 max_new_tokens: maxTokens || 512,
-do_sample: false
+do_sample: false,
+/* Pass 16 [16-1]: repetition_penalty を 1.0（なし）で明示する。
+   配信中モデルの generation_config.json には 1.1 が入っており、
+   明示しないと Transformers.js がそれを既定値として合成し、
+   ブラウザ側でのみペナルティが効いて生成が地元（ペナルティなし）と
+   食い違っていた（pass15-vaio-analysis.md 項目1で特定。地元で 1.1 を
+   再現すると VAIO の失敗出力が内容一致で再現する）。ページ内の
+   テキスト生成はこの chat() 経由のみ（抜き出し・再抜き出し・統合段の
+   3呼び出しとも）なので、ここで固定すれば全て揃う。
+   地元検証台の generate16 と同一条件。 */
+repetition_penalty: 1.0
 }).then(function (out) {
 var gt = out && out[0] && out[0].generated_text;
 if (Array.isArray(gt)) {
@@ -2140,7 +2430,119 @@ t = t.trim();
 if (t && !/。$/.test(t)) t += '。';
 return t;
 }
-function reclassifyDecisions(decisions) {
+/* ============================================================
+Pass 15 テスト版： 再分類ルール3＋人物の証拠ゲート＋暴走検出。
+地元検証台（pass15_common.py）と同一の考え方・同一の閾値で、
+Pass 14 VAIO 再判定の失敗（pass14-vaio-report.md）への対策。
+- ルール3: 主語も期限も落ちた引き受け文（作業動詞あり・決定／意見／
+  集団マーカーなし）を、その人への呼びかけ文との containment が
+  最大の話者（0.30以上・2位との差0.15以上で唯一）の宿題へ移す。
+- 人物の証拠: 担当者の core 名が、話者・「名前＋敬称」・発言ラベル
+  「名前：」のいずれの形でも原文に現れなければ宿題として落とす
+  （店舗名・物・概念の作話対策）。
+- 暴走検出: 生出力の「なし」氾濫・同一項目行の連続・末尾サイクルを
+  決定的に検出し、氾濫の開始位置で切り捨てる（修復段で適用）。
+============================================================ */
+var TASK_VERB_RE = /(作成|作ります|作って|作る|取ります|取る|報告します|報告する|回します|回す|配ります|配る|用意します|用意する|準備します|準備する|交換します|交換する|直します|直す|送ります|送る|担当します|担当する|配布します|配布する)/;
+var DECISION_MARKER_RE = /(決定|決め|決まる|開催|賛成|決議)/;
+var OPINION_MARKER_RE = /(方がいい|方が良い|と思う|と思います|気がし|心配|べき)/;
+var GROUP_MARKER_RE = /(全員|みんな|一同)/;
+var RULE3_ADDR_THRESHOLD = 0.30;
+var RULE3_ADDR_MARGIN = 0.15;
+function addressingTurns(text, core) {
+var parts = [];
+splitTurns(text).forEach(function (t) {
+if (t.speaker && coreName(t.speaker) === core) return;
+if (t.text.indexOf(core) >= 0) parts.push(t.text);
+});
+return parts.join('');
+}
+function rule3Target(text, fullText) {
+if (!TASK_VERB_RE.test(text)) return null;
+if (DECISION_MARKER_RE.test(text)) return null;
+if (OPINION_MARKER_RE.test(text)) return null;
+if (GROUP_MARKER_RE.test(text)) return null;
+var scores = [];
+speakerNames(fullText).forEach(function (cn) {
+var addr = addressingTurns(fullText, cn);
+if (!addr) return;
+scores.push({ c: containment(text, addr), name: cn });
+});
+if (!scores.length) return null;
+scores.sort(function (a, b) { return (b.c - a.c) || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0); });
+var best = scores[0];
+var secondC = scores.length > 1 ? scores[1].c : 0;
+if (best.c >= RULE3_ADDR_THRESHOLD && best.c - secondC >= RULE3_ADDR_MARGIN) return best.name;
+return null;
+}
+function escapeRegExp15(s) {
+return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+function hasPersonEvidence(cn, fullText) {
+if (!cn) return false;
+if (speakerNames(fullText).indexOf(cn) >= 0) return true;
+if (new RegExp(escapeRegExp15(cn) + '(さん|氏|様|先生)').test(fullText)) return true;
+if (new RegExp('(^|[。\\n])\\s*' + escapeRegExp15(cn) + '：').test(fullText)) return true;
+return false;
+}
+var NASHI_CONTENTS = ['なし', '（なし）'];
+var RUNAWAY_NASHI_TOTAL = 4;
+var RUNAWAY_NASHI_RUN = 3;
+var RUNAWAY_LINE_RUN = 3;
+var RUNAWAY_CYCLE_MIN = 5;
+function runawayItemLines(raw) {
+var out = [];
+String(raw || '').split('\n').forEach(function (line, i) {
+var t = line.trim();
+if (!t) return;
+var b = t.match(/^[-・●*]\s*(.+)$/) || t.match(/^\d{1,2}[.、）)]\s*(.+)$/);
+if (b) out.push({ lineNo: i, content: b[1].trim().replace(/^-\s*/, '').trim() });
+});
+return out;
+}
+function detectRunaway(raw) {
+raw = String(raw || '');
+var items = runawayItemLines(raw);
+var offs = [], pos = 0;
+raw.split('\n').forEach(function (line) { offs.push(pos); pos += line.length + 1; });
+function cutAtLine(idx) { return idx < offs.length ? offs[idx] : raw.length; }
+var nashiIdx = [];
+items.forEach(function (it, i) { if (NASHI_CONTENTS.indexOf(it.content) >= 0) nashiIdx.push(i); });
+if (nashiIdx.length >= RUNAWAY_NASHI_RUN) {
+for (var k = 0; k + RUNAWAY_NASHI_RUN <= nashiIdx.length; k++) {
+var run = nashiIdx.slice(k, k + RUNAWAY_NASHI_RUN);
+if (run[run.length - 1] - run[0] === RUNAWAY_NASHI_RUN - 1) {
+var cutA = cutAtLine(items[run[0]].lineNo);
+return { runaway: true, reason: 'nashi_flood', cut: cutA, kept: raw.slice(0, cutA) };
+}
+}
+}
+if (nashiIdx.length >= RUNAWAY_NASHI_TOTAL) {
+var cutB = cutAtLine(items[nashiIdx[RUNAWAY_NASHI_TOTAL - 1]].lineNo);
+return { runaway: true, reason: 'nashi_flood', cut: cutB, kept: raw.slice(0, cutB) };
+}
+var runContent = null, runStart = 0, runLen = 0;
+for (var p = 0; p < items.length; p++) {
+var content = items[p].content;
+if (content === runContent && content.length >= 2 && NASHI_CONTENTS.indexOf(content) < 0) runLen++;
+else { runContent = content; runStart = p; runLen = 1; }
+if (runLen >= RUNAWAY_LINE_RUN) {
+var cutC = cutAtLine(items[runStart + RUNAWAY_LINE_RUN - 1].lineNo);
+return { runaway: true, reason: 'line_repeat', cut: cutC, kept: raw.slice(0, cutC) };
+}
+}
+var tail = raw.replace(/\s+$/, '');
+for (var unitLen = 1; unitLen < 25; unitLen++) {
+if (tail.length < unitLen * RUNAWAY_CYCLE_MIN) continue;
+var unit = tail.slice(tail.length - unitLen);
+if (!unit.trim()) continue;
+var count = 0, end = tail.length;
+while (end - unitLen >= 0 && tail.slice(end - unitLen, end) === unit) { count++; end -= unitLen; }
+if (count >= RUNAWAY_CYCLE_MIN) return { runaway: true, reason: 'tail_cycle', cut: end, kept: raw.slice(0, end) };
+}
+return { runaway: false, reason: null, cut: raw.length, kept: raw };
+}
+function reclassifyDecisions(decisions, fullText) {
 var keep = [], moved = [];
 decisions.forEach(function (pair) {
 var text = pair.text, seg = pair.seg;
@@ -2179,10 +2581,25 @@ break;
 }
 if (!done) keep.push({ text: text, seg: seg, segIdx: pair.segIdx });
 });
-return { keep: keep, moved: moved };
+/* Pass 15 [15-1]: ルール3。ルールA・Bで移らなかった決まったことに、
+   作業動詞あり・決定／意見／集団マーカーなし・呼びかけ文との
+   containment で帰属が唯一に決まる場合だけ、宿題への移行を認める。
+   地元検証台の reclassify15 と同一。 */
+var keep2 = [];
+keep.forEach(function (pair) {
+var target = rule3Target(pair.text, fullText);
+if (target) {
+var sd = stripDeadline(pair.text);
+/* Pass 16 [16-2]: ルール3経由の印。verifyExtraction が内容チェックの
+   物差しを切り替えるためだけに使う。ルールA/B経由の項目には付けない。
+   地元検証台の reclassify16 と同一。 */
+moved.push({ item: { who: target, what: sd.text, when: sd.when || '期限未定', via: 'rule3' }, seg: pair.seg, segIdx: pair.segIdx });
+} else keep2.push(pair);
+});
+return { keep: keep2, moved: moved };
 }
 function verifyExtraction(decisions, homework, fullText) {
-var rc = reclassifyDecisions(decisions);
+var rc = reclassifyDecisions(decisions, fullText);
 decisions = rc.keep;
 homework = homework.concat(rc.moved);
 var outHw = [];
@@ -2191,6 +2608,9 @@ var item = pair.item, seg = pair.seg;
 var who = item.who, what = item.what, when = item.when;
 var cn = coreName(who);
 if (LABEL_WORDS.indexOf(who) >= 0 || LABEL_WORDS.indexOf(cn) >= 0) return;
+/* Pass 15 [15-4]: 人物の証拠ゲート。担当者が人として原文に現れない
+   宿題（店舗名・物・概念の作話）は落とす。地元検証台の verify15 と同一。 */
+if (cn && cn !== '担当未定' && !hasPersonEvidence(cn, fullText)) return;
 if (amountOnly(what)) return;
 if (what.slice(-4) === 'について') return;
 if (what.length <= 3 && containment(what, seg) < 0.4) return;
@@ -2219,6 +2639,14 @@ else if (found2.length >= 2) flag = true;
 }
 if (cn && cn !== '担当未定') {
 var cEv = containment(what, ev1);
+/* Pass 16 [16-2]: ルール3経由の項目に限り、内容チェックの物差しに
+   呼びかけ文（addressingTurns）を加える。ルール3の項目は定義上
+   「司会の依頼文＋本人の言い換え」の融合文で、本人の発言だけの
+   物差しでは依頼文の核が見えず、正解でも印ライン（0.4）未満に
+   入っていた（実測 0.32 → 0.63）。通常抽出・ルールA/B経由の項目の
+   判定と、落下ライン 0.2・印ライン 0.4 は一切変えない。
+   地元検証台の verify16 と同一。 */
+if (item.via === 'rule3') cEv = containment(what, ev1 + addressingTurns(fullText, cn));
 if (cEv < 0.2) return;
 if (cEv < 0.4) flag = true;
 }
@@ -2262,16 +2690,25 @@ if (t.replace(/\d+万円|\d+円/g, '').replace(/[、。 ]/g, '').length < 2 && (
 var anchors = t.match(/\d+万円|\d{1,2}月\d{1,2}日|\d{1,2}日/g) || [];
 var grounded = containment(t, pair.seg) >= 0.4 || anchors.some(function (a) { return pair.seg.indexOf(a) >= 0; });
 if (!grounded) return;
-if (findDeadlines(t).length) {
-var drop = false;
-for (var i = 0; i < outHw.length; i++) {
-var h = outHw[i];
-if (h.segIdx !== pair.segIdx) continue;
-var stripped = t.replace(DEADLINE_RE_G, '').replace(/(までに|まで)/g, '');
-if (stripped.replace(/[、。 ]/g, '').length >= 4 && Math.max(containment(stripped, h.what), containment(h.what, stripped)) >= 0.7) { drop = true; break; }
+/* Pass 14 ④: 金額を除いた残部の根拠。金額（万円／円）を含む決まったことが
+   金額アンカーだけで通過した場合、金額以外の部分の containment が 0 なら落とす。
+   日付だけの決定（8月9日開催など）は対象外。地元検証台の verify14 と同一。 */
+if (/\d+万円|\d+円/.test(t)) {
+var rest14 = t.replace(/\d+万円|\d+円/g, '');
+if (containment(rest14, pair.seg) === 0) return;
 }
-if (drop) return;
+/* Pass 15 [15-1]: 宿題との重複チェックを、期限の有無・区切りを
+   問わず全ての決まったことに広げる（期限を除いた残部と宿題の
+   what の containment が 0.7 以上、残部4字以上で落とす）。
+   地元検証台の verify15 と同一。 */
+var stripped15 = t.replace(DEADLINE_RE_G, '').replace(/(までに|まで)/g, '');
+var drop15 = false;
+if (stripped15.replace(/[、。 ]/g, '').length >= 4) {
+for (var i2 = 0; i2 < outHw.length; i2++) {
+if (Math.max(containment(stripped15, outHw[i2].what), containment(outHw[i2].what, stripped15)) >= 0.7) { drop15 = true; break; }
 }
+}
+if (drop15) return;
 var dup = false;
 for (var j = 0; j < outDec.length; j++) {
 if (containment(t, outDec[j]) >= 0.85 || containment(outDec[j], t) >= 0.85) { dup = true; break; }
@@ -2284,6 +2721,119 @@ return h.who + '／' + h.what + '／' + h.when + (h.flag ? '（要確認）' : '
 });
 return { decisions: uniq(outDec), homework: uniq(hwStrs) };
 }
+/* ============================================================
+Pass 13 テスト版： 欠落検出＋対象を絞った再抜き出し（修復ループ）。
+検証段（verifyExtraction）は「落とす」だけのふるいで、モデルが
+「宿題: なし」と出した区切りの抜けは補えない。そこで検証後に、
+宿題の担当者がいない話者のうち、自分の発言に期限表現か引き受けの
+動詞を含む人だけを「欠落の疑い」とし、その人の発言だけを集めた
+小さい区切りで抜き出しをやり直す（通常と同じ指示文・上限400）。
+再抜き出しは1回の処理につき最大2回まで。取れなければ、その担当者の
+「要確認」行を宿題欄に残す（黙って「なし」とは出さない）。
+地元検証台（pass13_common.py）と同一の考え方で、単体テスト・回帰で
+確認済みの移植。指示文の短縮（変更2）は地元でゴミゼロを満たさず
+見送り済みのため、ここには入れていない。
+============================================================ */
+var COMMIT_RE = /(作ります|作って|取ります|報告します|回します|配ります|用意します|準備します|交換します|直します|送ります|担当します)/;
+var MAX_REPAIR = 2;
+function speakerNames(text) {
+var names = [];
+splitTurns(text).forEach(function (t) {
+if (!t.speaker) return;
+var cn = coreName(t.speaker);
+if (NON_ASSIGNEE.indexOf(cn) >= 0 || cn.length < 2) return;
+if (names.indexOf(cn) < 0) names.push(cn);
+});
+return names;
+}
+function speakerOwnText(text, core) {
+var parts = [];
+splitTurns(text).forEach(function (t) {
+if (t.speaker && coreName(t.speaker) === core) parts.push(t.text);
+});
+return parts.join('');
+}
+function homeworkAssignees(hwStrs) {
+var out = [];
+hwStrs.forEach(function (h) {
+var who = String(h).split('／')[0].replace(/（要確認）$/, '').trim();
+var cn = coreName(who);
+if (cn && cn !== '担当未定' && out.indexOf(cn) < 0) out.push(cn);
+});
+return out;
+}
+function findMissingHomework(text, hwStrs) {
+var have = homeworkAssignees(hwStrs);
+var suspects = [];
+speakerNames(text).forEach(function (cn) {
+if (have.indexOf(cn) >= 0) return;
+var own = speakerOwnText(text, cn);
+if (DEADLINE_RE.test(own) || COMMIT_RE.test(own)) suspects.push(cn);
+});
+return suspects;
+}
+/* Pass 14 ③: 修復専用の区切り組み立て。verify 共有の evidenceText は
+   変更せず、修復だけこちらを使う。原文の順序のまま、重複なしで、
+   対象話者の発言と、その人への呼びかけ文（名前を含む他者の発言。
+   司会の導入・呼びかけがこれに当たる）だけを集める。
+   地元検証台の build_repair_segment と同一。 */
+function buildRepairSegment(text, core) {
+if (!core) return '';
+var seen = {}, parts = [];
+splitTurns(text).forEach(function (t) {
+var own = !!t.speaker && coreName(t.speaker) === core;
+if (!own && t.text.indexOf(core) < 0) return;
+splitSentences(t.text).forEach(function (s) {
+var key = s.replace(/[\s、。]/g, '');
+if (seen[key]) return;
+seen[key] = 1;
+parts.push(s);
+});
+});
+return parts.join('');
+}
+function repairMissingHomework(decPairs, hwPairs, text, verified) {
+var suspects = findMissingHomework(text, verified.homework);
+var targets = suspects.slice(0, MAX_REPAIR);
+var chain = Promise.resolve();
+targets.forEach(function (core, i) {
+chain = chain.then(function () {
+checkCancel();
+var seg = buildRepairSegment(text, core);
+if (!seg) return null;
+setStatus('確認のため、' + core + 'さんの分をもう一度抜き出しています…');
+setStepSub('extract', '確認のため、' + core + 'さんの分をもう一度抜き出しています');
+var prompt = EXTRACT_HEAD + EXTRACT_NOTES + '\n\n' + seg;
+var repT0 = performance.now();
+return chat(prompt, 400).then(function (raw) {
+/* Pass 15 [15-2]: 再抜き出しの生出力に暴走ガードを適用する。
+   検出したら氾濫の開始位置で切り捨ててからパースし、記録には
+   runaway 情報と生出力そのものを残す。地元検証台の
+   repair_homework15 と同一。 */
+var rw15 = detectRunaway(raw);
+var parsed = parseExtractionItems(rw15.kept);
+var segIdx = 1000 + i;
+parsed.decisions.forEach(function (d) { decPairs.push({ text: d, seg: seg, segIdx: segIdx }); });
+parsed.homework.forEach(function (h) { hwPairs.push({ item: h, seg: seg, segIdx: segIdx }); });
+verified = verifyExtraction(decPairs, hwPairs, text);
+testMetrics.repair.push({ who: core, sec: (performance.now() - repT0) / 1000, raw: raw, runaway: rw15 });
+renderTestMetrics();
+});
+});
+});
+return chain.then(function () {
+var still = findMissingHomework(text, verified.homework);
+var unresolved = suspects.filter(function (s) { return still.indexOf(s) >= 0; });
+testMetrics.unresolved = unresolved.slice();
+renderTestMetrics();
+var hw = verified.homework.slice();
+unresolved.forEach(function (name) {
+hw.push('（要確認）' + name + 'さんの宿題が確認できませんでした');
+});
+return { decisions: verified.decisions, homework: hw };
+});
+}
+
 function extractStage(text) {
 var segs = splitSegments(text, 230);
 var allDec = [], allHw = [];
@@ -2294,7 +2844,11 @@ checkCancel();
 setStatus('抜き出し中…（' + (idx + 1) + ' / ' + segs.length + '）');
 setStepSub('extract', '抜き出し ' + (idx + 1) + ' / ' + segs.length + ' 件目');
 var prompt = EXTRACT_HEAD + EXTRACT_NOTES + '\n\n' + seg;
+var segT0 = performance.now();
 return chat(prompt, 400).then(function (raw) {
+testMetrics.segments[idx] = (performance.now() - segT0) / 1000;
+testMetrics.raws[idx] = raw;
+renderTestMetrics();
 var parsed = parseExtractionItems(raw);
 parsed.decisions.forEach(function (d) { allDec.push({ text: d, seg: seg, segIdx: idx }); });
 parsed.homework.forEach(function (h) { allHw.push({ item: h, seg: seg, segIdx: idx }); });
@@ -2305,7 +2859,11 @@ return chain.then(function () {
 checkCancel();
 setStatus('抜き出した内容を、原文と照合して検証しています…');
 setStepSub('extract', '原文と照合して検証中…');
-return verifyExtraction(allDec, allHw, text);
+var verifyT0 = performance.now();
+var verified = verifyExtraction(allDec, allHw, text);
+testMetrics.verifySec = (performance.now() - verifyT0) / 1000;
+renderTestMetrics();
+return repairMissingHomework(allDec, allHw, text, verified);
 });
 }
 /* 段階2+3（2026-12-03 Pass 10）： 「一番の悩み」と「芯」は、本文を2回読ませず
@@ -2323,21 +2881,51 @@ var prompt =
 '【決まったこと】\n' + (ext.decisions.map(function (d) { return '- ' + d; }).join('\n') || '- なし') + '\n\n' +
 '【宿題】\n' + (ext.homework.map(function (h) { return '- ' + h; }).join('\n') || '- なし') + '\n\n' +
 '【本文】\n' + text.slice(0, 2600);
+var ecT0 = performance.now();
 return chat(prompt, 300).then(function (raw) {
+testMetrics.essenceCoreSec = (performance.now() - ecT0) / 1000;
+renderTestMetrics();
 var s = String(raw || '');
 var essence = '', core = '';
-var me = s.match(/一番の悩み[:：]\s*(.+)/);
-var mc = s.match(/^芯[:：]\s*(.+)/m);
+/* Pass 15 [15-3]: パース前に生出力全体から markdown 記号だけを
+   落とす（改行は保持）。「**芯：** …」の形でも芯行が拾える。
+   地元検証台の parse_essence_core15 と同一。 */
+var sClean15 = s.replace(/\*+|_+|`+/g, '');
+var me = sClean15.match(/一番の悩み[:：]\s*(.+)/);
+var mc = sClean15.match(/^芯[:：]\s*(.+)/m);
 if (me) essence = cleanSentence(me[1]);
 if (mc) core = cleanSentence(mc[1]);
-if (!essence) essence = cleanSentence(s);
-if (!core) core = essence;
-return { essence: essence, core: core };
+/* Pass 14 ②: 統合段の生出力をそのまま計測に残し、無言だった
+   フォールバック（悩みが取れず全文を悩みにした／芯が取れず
+   core = essence に倒れた）が発動したら印を残す。 */
+testMetrics.essenceRaw = s;
+testMetrics.essenceFallback = !essence;
+testMetrics.coreFallback = !core;
+renderTestMetrics();
+if (!essence) essence = cleanSentence(sClean15);
+/* Pass 15 [15-3]: 芯が取れなかった場合は悩みで埋めず、表示用の
+   coreDisplay に「芯は作れませんでした」を入れる。埋められて
+   いた値（＝悩みの文）は coreFallbackValue として記録に残す。
+   地元検証台の parse_essence_core15 と同一。 */
+var coreDisplay15 = core;
+var coreFallbackValue15 = null;
+if (!core) {
+coreFallbackValue15 = essence;
+coreDisplay15 = '芯は作れませんでした';
+}
+testMetrics.coreFallbackValue = coreFallbackValue15;
+renderTestMetrics();
+return { essence: essence, core: core, coreDisplay: coreDisplay15 };
 });
 }
 function cleanSentence(raw) {
+/* Pass 14 ①: マークダウン記号（* _ バッククォートの連続）を決定的に除去する。
+   地元検証台の clean_sentence14 と同一。日本語文の通常の記号
+   （・／（）「」。、）には触れない。 */
 var t = String(raw || '').replace(/\s+/g, ' ').trim();
-t = t.replace(/^[「『""]+/, '').replace(/[」』""]+$/, '');
+t = t.replace(/\*+|_+|`+/g, '');
+t = t.replace(/\s+/g, ' ').trim();
+t = t.replace(/^[「『"」』"]+/, '').replace(/[「『"」』"]+$/, '');
 return t;
 }
 
@@ -2380,6 +2968,8 @@ var isAudio = source.type === 'audio';
 showView('process');
 resetSteps(isAudio);
 startElapsed();
+testMetrics = { prewarmSec: null, loadSec: null, device: '', webgpuNote: '', segments: [], verifySec: null, essenceCoreSec: null, repair: [], unresolved: [], raws: [], essenceRaw: null, essenceFallback: null, coreFallback: null, coreFallbackValue: null };
+renderTestMetrics();
 $('#process-lead').textContent = isAudio
 ? '録音の長さによっては、しばらく時間がかかります。'
 : '文章を読み込んで、芯・決まったこと・宿題にまとめます。';
@@ -2423,7 +3013,7 @@ setStep('essence', 'active');
 setStepSub('core', '一番の悩みとまとめて書きます');
 setStatus('一番の悩みと芯を書いています…');
 return essenceCoreStage(transcript, ext).then(function (ec) {
-return { ext: ext, essence: ec.essence, core: ec.core};
+return { ext: ext, essence: ec.essence, core: ec.coreDisplay};
 });
 }).then(function (res) {
 checkCancel();
@@ -2448,6 +3038,8 @@ saveEntry(entry);
 clearCrumb(); /* 正常に完了したのでパンくずを消す */
 releaseLLM(); /* 次の処理に備えて要約モデルを解放する（次回はキャッシュから再読み込み） */
 stopElapsed();
+renderTestMetrics();
+saveMeasureRecord('done', entry, null);
 showResult(entry, true);
 toast('まとめができました');
 }).catch(function (err) {
@@ -2461,6 +3053,7 @@ $('#process-error-text').textContent = (err && err.friendly)
 : '通信が不安定なときや、スマホの空き容量が少ないときに起きやすいエラーです。Wi-Fiにつないで、もう一度お試しください。' +
 '（詳細：' + (err && err.message? err.message: '不明なエラー') + '）';
 $('#process-error').classList.add('show');
+saveMeasureRecord('error', null, document.getElementById('process-error-text').textContent);
 });
 }
 $('#btn-process-cancel').addEventListener('click', function () {
