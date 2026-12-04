@@ -1623,7 +1623,7 @@ Pass 11 テスト版の計測（実行基盤の高速化を測るためだけの
 本番との差分は、計測・WASMスレッド設定・要約モデルの読み込み試行順
 （WebGPU→WASM）のみ。要約の手順・指示文・検証ロジックは本番と同一。
 ============================================================ */
-var testMetrics = { prewarmSec: null, loadSec: null, device: '', webgpuNote: '', segments: [], verifySec: null, essenceCoreSec: null };
+var testMetrics = { prewarmSec: null, loadSec: null, device: '', webgpuNote: '', segments: [], verifySec: null, essenceCoreSec: null, repair: [], unresolved: [] };
 function testFmtSec(v, digits) {
 if (v == null || isNaN(v)) return '―';
 return v.toFixed(digits == null ? 1 : digits) + ' 秒';
@@ -1657,6 +1657,16 @@ lines.push('抜き出し（区切りごと）: ' + parts.join(' / ') + '（合�
 lines.push('抜き出し（区切りごと）: ―');
 }
 lines.push('検証: ' + testFmtSec(testMetrics.verifySec, 2));
+if (testMetrics.repair && testMetrics.repair.length) {
+var rtot = 0;
+var rparts = testMetrics.repair.map(function (r) { if (r.sec != null) rtot += r.sec; return r.who + ' ' + (r.sec == null ? '―' : r.sec.toFixed(1) + '秒'); });
+lines.push('再抜き出し: ' + rparts.join(' / ') + '（計 ' + testMetrics.repair.length + ' 回・合計 ' + rtot.toFixed(1) + ' 秒）');
+} else {
+lines.push('再抜き出し: なし');
+}
+if (testMetrics.unresolved && testMetrics.unresolved.length) {
+lines.push('要確認のまま: ' + testMetrics.unresolved.join('・'));
+}
 lines.push('悩み・芯（統合段）: ' + testFmtSec(testMetrics.essenceCoreSec));
 var txt = lines.join('\n');
 var b = document.getElementById('test-metrics-body');
@@ -1691,6 +1701,16 @@ lines.push('抜き出し（区切りごと）: ' + parts.join(' / ') + '（合�
 lines.push('抜き出し（区切りごと）: ―');
 }
 lines.push('検証: ' + testFmtSec(testMetrics.verifySec, 2));
+if (testMetrics.repair && testMetrics.repair.length) {
+var rtot2 = 0;
+var rparts2 = testMetrics.repair.map(function (r) { if (r.sec != null) rtot2 += r.sec; return r.who + ' ' + (r.sec == null ? '―' : r.sec.toFixed(1) + '秒'); });
+lines.push('再抜き出し: ' + rparts2.join(' / ') + '（計 ' + testMetrics.repair.length + ' 回・合計 ' + rtot2.toFixed(1) + ' 秒）');
+} else {
+lines.push('再抜き出し: なし');
+}
+if (testMetrics.unresolved && testMetrics.unresolved.length) {
+lines.push('要確認のまま: ' + testMetrics.unresolved.join('・'));
+}
 lines.push('悩み・芯（統合段）: ' + testFmtSec(testMetrics.essenceCoreSec));
 lines.push('総経過: ' + testFmtSec(totalSec));
 if (status === 'done' && entry) {
@@ -1725,7 +1745,9 @@ prewarmSec: testMetrics.prewarmSec,
 loadSec: testMetrics.loadSec,
 segments: testMetrics.segments.slice(),
 verifySec: testMetrics.verifySec,
-essenceCoreSec: testMetrics.essenceCoreSec
+essenceCoreSec: testMetrics.essenceCoreSec,
+repair: (testMetrics.repair || []).slice(),
+unresolved: (testMetrics.unresolved || []).slice()
 },
 result: (status === 'done' && entry) ? {
 core: entry.core || '',
@@ -2509,6 +2531,94 @@ return h.who + '／' + h.what + '／' + h.when + (h.flag ? '（要確認）' : '
 });
 return { decisions: uniq(outDec), homework: uniq(hwStrs) };
 }
+/* ============================================================
+Pass 13 テスト版： 欠落検出＋対象を絞った再抜き出し（修復ループ）。
+検証段（verifyExtraction）は「落とす」だけのふるいで、モデルが
+「宿題: なし」と出した区切りの抜けは補えない。そこで検証後に、
+宿題の担当者がいない話者のうち、自分の発言に期限表現か引き受けの
+動詞を含む人だけを「欠落の疑い」とし、その人の発言だけを集めた
+小さい区切りで抜き出しをやり直す（通常と同じ指示文・上限400）。
+再抜き出しは1回の処理につき最大2回まで。取れなければ、その担当者の
+「要確認」行を宿題欄に残す（黙って「なし」とは出さない）。
+地元検証台（pass13_common.py）と同一の考え方で、単体テスト・回帰で
+確認済みの移植。指示文の短縮（変更2）は地元でゴミゼロを満たさず
+見送り済みのため、ここには入れていない。
+============================================================ */
+var COMMIT_RE = /(作ります|作って|取ります|報告します|回します|配ります|用意します|準備します|交換します|直します|送ります|担当します)/;
+var MAX_REPAIR = 2;
+function speakerNames(text) {
+var names = [];
+splitTurns(text).forEach(function (t) {
+if (!t.speaker) return;
+var cn = coreName(t.speaker);
+if (NON_ASSIGNEE.indexOf(cn) >= 0 || cn.length < 2) return;
+if (names.indexOf(cn) < 0) names.push(cn);
+});
+return names;
+}
+function speakerOwnText(text, core) {
+var parts = [];
+splitTurns(text).forEach(function (t) {
+if (t.speaker && coreName(t.speaker) === core) parts.push(t.text);
+});
+return parts.join('');
+}
+function homeworkAssignees(hwStrs) {
+var out = [];
+hwStrs.forEach(function (h) {
+var who = String(h).split('／')[0].replace(/（要確認）$/, '').trim();
+var cn = coreName(who);
+if (cn && cn !== '担当未定' && out.indexOf(cn) < 0) out.push(cn);
+});
+return out;
+}
+function findMissingHomework(text, hwStrs) {
+var have = homeworkAssignees(hwStrs);
+var suspects = [];
+speakerNames(text).forEach(function (cn) {
+if (have.indexOf(cn) >= 0) return;
+var own = speakerOwnText(text, cn);
+if (DEADLINE_RE.test(own) || COMMIT_RE.test(own)) suspects.push(cn);
+});
+return suspects;
+}
+function repairMissingHomework(decPairs, hwPairs, text, verified) {
+var suspects = findMissingHomework(text, verified.homework);
+var targets = suspects.slice(0, MAX_REPAIR);
+var chain = Promise.resolve();
+targets.forEach(function (core, i) {
+chain = chain.then(function () {
+checkCancel();
+var seg = evidenceText(text, core);
+if (!seg) return null;
+setStatus('確認のため、' + core + 'さんの分をもう一度抜き出しています…');
+setStepSub('extract', '確認のため、' + core + 'さんの分をもう一度抜き出しています');
+var prompt = EXTRACT_HEAD + EXTRACT_NOTES + '\n\n' + seg;
+var repT0 = performance.now();
+return chat(prompt, 400).then(function (raw) {
+var parsed = parseExtractionItems(raw);
+var segIdx = 1000 + i;
+parsed.decisions.forEach(function (d) { decPairs.push({ text: d, seg: seg, segIdx: segIdx }); });
+parsed.homework.forEach(function (h) { hwPairs.push({ item: h, seg: seg, segIdx: segIdx }); });
+verified = verifyExtraction(decPairs, hwPairs, text);
+testMetrics.repair.push({ who: core, sec: (performance.now() - repT0) / 1000 });
+renderTestMetrics();
+});
+});
+});
+return chain.then(function () {
+var still = findMissingHomework(text, verified.homework);
+var unresolved = suspects.filter(function (s) { return still.indexOf(s) >= 0; });
+testMetrics.unresolved = unresolved.slice();
+renderTestMetrics();
+var hw = verified.homework.slice();
+unresolved.forEach(function (name) {
+hw.push('（要確認）' + name + 'さんの宿題が確認できませんでした');
+});
+return { decisions: verified.decisions, homework: hw };
+});
+}
+
 function extractStage(text) {
 var segs = splitSegments(text, 230);
 var allDec = [], allHw = [];
@@ -2537,7 +2647,7 @@ var verifyT0 = performance.now();
 var verified = verifyExtraction(allDec, allHw, text);
 testMetrics.verifySec = (performance.now() - verifyT0) / 1000;
 renderTestMetrics();
-return verified;
+return repairMissingHomework(allDec, allHw, text, verified);
 });
 }
 /* 段階2+3（2026-12-03 Pass 10）： 「一番の悩み」と「芯」は、本文を2回読ませず
@@ -2615,7 +2725,7 @@ var isAudio = source.type === 'audio';
 showView('process');
 resetSteps(isAudio);
 startElapsed();
-testMetrics = { prewarmSec: null, loadSec: null, device: '', webgpuNote: '', segments: [], verifySec: null, essenceCoreSec: null };
+testMetrics = { prewarmSec: null, loadSec: null, device: '', webgpuNote: '', segments: [], verifySec: null, essenceCoreSec: null, repair: [], unresolved: [] };
 renderTestMetrics();
 $('#process-lead').textContent = isAudio
 ? '録音の長さによっては、しばらく時間がかかります。'
