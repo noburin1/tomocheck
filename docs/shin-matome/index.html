@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="data:," />
-    <title>芯まとめ テスト版（Pass 11 計測）</title>
+    <title>芯まとめ</title>
     <script src="coi-serviceworker.min.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1965,8 +1965,8 @@ return p;
 断片化したモデルは元のモデルと計算結果が完全一致することを検証済み。
 読み込み先（remoteHost）は要約モデルの読み込み中だけ自前ホストへ切り替え、
 終わったら Hugging Face（文字起こし用）へ戻す。 */
-var LLM_MODEL_ID = 'qwen25-15b-q4f16';
-var LLM_HOST = 'https://noburin1.github.io/tomocheck/models/';
+var LLM_MODEL_ID = 'noburin1/qwen25-15b-q4f16/resolve/33b4a4ebe5e7f2a67dba01385c2ff0859f8dd1ca';
+var LLM_HOST = 'https://huggingface.co/';
 var HF_HOST = 'https://huggingface.co/';
 var LLM_CHUNKS = ['chunk0.bin', 'chunk1.bin', 'chunk2.bin', 'chunk3.bin', 'chunk4.bin', 'chunk5.bin', 'chunk6.bin', 'chunk7.bin', 'chunk8.bin', 'chunk9.bin', 'chunk10.bin', 'chunk11.bin', 'chunk12.bin', 'chunk13.bin', 'chunk14.bin', 'chunk15.bin', 'chunk16.bin', 'chunk17.bin', 'chunk18.bin', 'chunk19.bin', 'chunk20.bin', 'chunk21.bin', 'chunk22.bin', 'chunk23.bin', 'chunk24.bin', 'chunk25.bin', 'chunk26.bin', 'chunk27.bin', 'chunk28.bin', 'chunk29.bin', 'chunk30.bin', 'chunk31.bin', 'chunk32.bin', 'chunk33.bin', 'chunk34.bin', 'chunk35.bin', 'chunk36.bin', 'chunk37.bin', 'chunk38.bin', 'chunk39.bin', 'chunk40.bin', 'chunk41.bin', 'chunk42.bin', 'chunk43.bin', 'chunk44.bin', 'chunk45.bin', 'chunk46.bin', 'chunk47.bin', 'chunk48.bin', 'chunk49.bin', 'chunk50.bin', 'chunk51.bin', 'chunk52.bin', 'chunk53.bin', 'chunk54.bin', 'chunk55.bin', 'chunk56.bin', 'chunk57.bin', 'chunk58.bin', 'chunk59.bin', 'chunk60.bin'];
 var LLM_FILE_SIZES = {
@@ -2173,6 +2173,12 @@ return llmLoading;
 }
 
 /* メモリ節約： 使い終わった要約モデルを解放する（次回はキャッシュから再読み込み） */
+function releaseASR() {
+if (!asrPipe) return;
+var p = asrPipe;
+asrPipe = null;
+try { if (p.dispose) { var r = p.dispose(); if (r && typeof r.catch === "function") r.catch(function () {}); } } catch (e) {}
+}
 function releaseLLM() {
 if (!llmEngine) return;
 var pipe = llmEngine;
