@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="data:," />
-    <title>芯まとめ テスト版（iOS再挑戦テスト）</title>
+    <title>芯まとめ テスト版（分割モデル再挑戦テスト）</title>
     <script src="coi-serviceworker.min.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -2288,8 +2288,9 @@ testMetrics.webgpuNote = iosChoice === 'wasm'
 renderTestMetrics();
 renderTestMetrics();
 var attempts = [];
-if (probe.ok && !skipWebGPU) attempts.push({ model: LLM_MODEL_ID, opts: { dtype: 'q4f16', device: 'webgpu', revision: HF_LLM_REVISION, session_options: { enableCpuMemArena: false, enableMemPattern: false } } });
-attempts.push({ model: LLM_MODEL_ID, opts: { dtype: 'q4f16', device: 'wasm', revision: HF_LLM_REVISION, session_options: { enableCpuMemArena: false, enableMemPattern: false } } });
+if (probe.ok && !skipWebGPU) var extData = LLM_CHUNKS.map(function (c) { return { path: c, data: 'onnx/' + c }; });
+    attempts.push({ model: LLM_MODEL_ID, opts: { dtype: 'q4f16', device: 'webgpu', revision: HF_LLM_REVISION, session_options: { externalData: extData, enableCpuMemArena: false, enableMemPattern: false } } });
+attempts.push({ model: LLM_MODEL_ID, opts: { dtype: 'q4f16', device: 'wasm', revision: HF_LLM_REVISION, session_options: { externalData: extData, enableCpuMemArena: false, enableMemPattern: false } } });
 var loadT0 = performance.now();
 return tryPipelines('text-generation', attempts).then(function (pipe) {
 testMetrics.loadSec = (performance.now() - loadT0) / 1000;
