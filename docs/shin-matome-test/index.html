@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="data:," />
-    <title>芯まとめ テスト版（iPhone計測テスト5）</title>
+    <title>芯まとめ テスト版（iPhone計測テスト6）</title>
     <script src="coi-serviceworker.min.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -2299,7 +2299,7 @@ return probeWebGPU().then(function (probe) {
 var skipWebGPU = false;
 try { skipWebGPU = !!sessionStorage.getItem('pass11-no-webgpu'); } catch (e) {}
 testMetrics.webgpuNote = skipWebGPU
-? 'テスト版v5: WebGPUを使わず、WASM のみで読み込みます'
+? 'テスト版v6: WebGPUを使わず、WASM のみで読み込みます'
 : probe.note;
 renderTestMetrics();
 var attempts = [];
@@ -3085,8 +3085,7 @@ var prompt =
 '一番の悩み：（悩みの文）\n' +
 '芯：（芯の文）\n\n' +
 '【決まったこと】\n' + (ext.decisions.map(function (d) { return '- ' + d; }).join('\n') || '- なし') + '\n\n' +
-'【宿題】\n' + (ext.homework.map(function (h) { return '- ' + h; }).join('\n') || '- なし') + '\n\n' +
-'【本文】\n' + text.slice(0, 2600);
+'【宿題】\n' + (ext.homework.map(function (h) { return '- ' + h; }).join('\n') || '- なし');
 var ecT0 = performance.now();
 if (typeof iosSetCallCtx === 'function') iosSetCallCtx({ stage: 'essence', callKind: 'essence' });
 return chat(prompt, 300).then(function (raw) {
