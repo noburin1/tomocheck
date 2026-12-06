@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="data:," />
-    <title>芯まとめ テスト版（iPhone計測テスト4）</title>
+    <title>芯まとめ テスト版（iPhone計測テスト5）</title>
     <script src="coi-serviceworker.min.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -2296,9 +2296,10 @@ testMetrics.prewarmSec = (performance.now() - prewarmT0) / 1000;
 renderTestMetrics();
 var extData = LLM_CHUNKS.map(function (c) { return { path: c, data: 'onnx/' + c }; });
 return probeWebGPU().then(function (probe) {
-var skipWebGPU = true; /* v4: WebGPU は試さない（セッション保存の印による上書きを除去） */
+var skipWebGPU = false;
+try { skipWebGPU = !!sessionStorage.getItem('pass11-no-webgpu'); } catch (e) {}
 testMetrics.webgpuNote = skipWebGPU
-? 'テスト版v4: WebGPUを使わず、WASM のみで読み込みます'
+? 'テスト版v5: WebGPUを使わず、WASM のみで読み込みます'
 : probe.note;
 renderTestMetrics();
 var attempts = [];
