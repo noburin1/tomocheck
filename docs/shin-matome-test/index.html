@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="data:," />
-    <title>芯まとめ テスト版（iPhone計測テスト3）</title>
+    <title>芯まとめ テスト版（iPhone計測テスト4）</title>
     <script src="coi-serviceworker.min.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1868,10 +1868,14 @@ var c = iosReadJson(IOS_CRUMB_KEY);
 if (c) { c.returnedAt = Date.now(); iosWriteJson(IOS_CRUMB_KEY, c); }
 } catch (e) {}
 }
+var iosLastError = '';
+window.addEventListener('error', function (ev) { try { if (ev && ev.message) { iosLastError = 'error: ' + ev.message; iosSaveSnapshot(); } } catch (e) {} });
+window.addEventListener('unhandledrejection', function (ev) { try { var r = ev && ev.reason; var m = (r && r.message) ? r.message : String(r || ''); if (m) { iosLastError = 'rejection: ' + m; iosSaveSnapshot(); } } catch (e) {} });
 function iosSaveSnapshot() {
 try {
 var snap = {
 ts: Date.now(),
+lastError: (typeof iosLastError === 'string') ? iosLastError : '',
 backendChoice: (typeof testMetrics !== 'undefined' && testMetrics.backendChoice) ? testMetrics.backendChoice : iosBackendChoice(),
 backendActual: (typeof testMetrics !== 'undefined' && testMetrics.device) ? testMetrics.device : '',
 segments: (typeof testMetrics !== 'undefined' && testMetrics.segments) ? testMetrics.segments.slice() : [],
@@ -1883,7 +1887,7 @@ storageQuota: iosStorageEst.quota,
 perfMemoryMB: (typeof performance !== 'undefined' && performance.memory && typeof performance.memory.usedJSHeapSize === 'number') ? Math.round(performance.memory.usedJSHeapSize / 104857.6) / 10 : null
 };
 iosWriteJson(IOS_SNAPSHOT_KEY, snap);
-try { var rn2 = iosReadJson(IOS_RUN_KEY); if (rn2 && !rn2.done && typeof saveMeasureRecord === 'function') saveMeasureRecord('error', null, ''); } catch (e) {}
+try { var rn2 = iosReadJson(IOS_RUN_KEY); if (rn2 && !rn2.done && typeof saveMeasureRecord === 'function') saveMeasureRecord('error', null, (typeof iosLastError === 'string' && iosLastError) ? iosLastError : ''); } catch (e) {}
 if (navigator.storage && typeof navigator.storage.estimate === 'function') {
 navigator.storage.estimate().then(function (est) {
 if (est) {
@@ -1934,7 +1938,7 @@ if (crumb.callKind === 'session') return 'セッション作成中';
 return '処理の途中';
 }
 function iosSetKind(k) {
-try { var c = iosReadJson(IOS_CRUMB_KEY); if (c) { c.callKind = k; c.kindAt = Date.now(); iosWriteJson(IOS_CRUMB_KEY, c); } } catch (e) {}
+try { var c = iosReadJson(IOS_CRUMB_KEY) || {}; c.callKind = k; c.kindAt = Date.now(); iosWriteJson(IOS_CRUMB_KEY, c); iosSaveSnapshot(); } catch (e) {}
 }
 function iosRenderRunNote() {
 try {
@@ -2292,10 +2296,9 @@ testMetrics.prewarmSec = (performance.now() - prewarmT0) / 1000;
 renderTestMetrics();
 var extData = LLM_CHUNKS.map(function (c) { return { path: c, data: 'onnx/' + c }; });
 return probeWebGPU().then(function (probe) {
-var skipWebGPU = true;
-try { skipWebGPU = !!sessionStorage.getItem('pass11-no-webgpu'); } catch (e) {}
+var skipWebGPU = true; /* v4: WebGPU は試さない（セッション保存の印による上書きを除去） */
 testMetrics.webgpuNote = skipWebGPU
-? 'テスト版v3: WebGPUを使わず、WASM のみで読み込みます'
+? 'テスト版v4: WebGPUを使わず、WASM のみで読み込みます'
 : probe.note;
 renderTestMetrics();
 var attempts = [];
